@@ -1,0 +1,24 @@
+{
+    "name": "orangelab-proxmox",
+    "description": "OrangeLab Proxmox VE VM provisioning",
+    "version": "0.1.0",
+    "private": true,
+    "license": "MIT",
+    "engines": {
+        "node": ">= 22.0.0"
+    },
+    "scripts": {
+        "test": "tsc --noEmit",
+        "format": "prettier --write .",
+        "format:check": "prettier --check ."
+    },
+    "dependencies": {
+        "@muhlba91/pulumi-proxmoxve": "8.9.0",
+        "@pulumi/pulumi": "3.281.0"
+    },
+    "devDependencies": {
+        "@types/node": "26.6.12",
+        "prettier": "3.10.3",
+        "typescript": "6.0.3"
+    }
+}

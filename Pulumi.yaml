@@ -1,0 +1,47 @@
+name: orangelab-proxmox
+main: index.ts
+runtime:
+    name: nodejs
+    options:
+        typescript: true
+        packagemanager: npm
+description: OrangeLab Proxmox VE VM provisioning
+config:
+    # Proxmox VE API connection. Set these in stack config; apiToken is secret.
+    # proxmox:endpoint: https://<proxmox-host>:8006
+    # proxmox:apiToken:
+    #     secure: <user>@<realm>!<token-name>=<token>
+    proxmox:insecure: false
+
+    # Cloud image shared by every VM. Downloaded once to imageStorage on
+    # imageNode, then imported into each VM's root disk. The image storage must
+    # allow the "Import" content type.
+    # proxmox:imageUrl: https://download.fedoraproject.org/pub/fedora/linux/releases/<release>/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-<version>-x86_64.qcow2
+    # proxmox:imageNode: <proxmox-host>
+    # proxmox:imageStorage: local
+
+    # Required: datastore for VM disks and cloud-init drives.
+    # proxmox:storage: <storage>
+
+    # Required: cloud-init SSH public keys for the ciUser account.
+    # proxmox:sshKeys:
+    #     - ssh-ed25519 AAAA... <key-name>
+
+    # Defaults for every VM; per-VM entries in proxmox:vms may override
+    # cores, memoryMb, diskSizeGb, dataDiskGb, ipv4 and gateway.
+    proxmox:ciUser: root
+    proxmox:cpuType: x86-64-v2-AES
+    proxmox:cores: 2
+    proxmox:memoryMb: 8192
+    proxmox:diskSizeGb: 32
+    proxmox:bridge: vmbr0
+    proxmox:ipv4: dhcp
+    # proxmox:gateway: <gateway-ip>
+
+    # Required: map of VMs keyed by VM name.
+    # Per-VM fields: vmid (required), nodeName (required), cores, memoryMb,
+    # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway.
+    # proxmox:vms:
+    #     <node>:
+    #         vmid: 101
+    #         nodeName: <proxmox-host>
