@@ -98,6 +98,14 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
             content: 'dm_crypt\niscsi_tcp\n',
         });
     }
+    if (args.settings.hostPci) {
+        files.push({
+            path: '/etc/modules-load.d/amdgpu.conf',
+            permissions: '0644',
+            owner: 'root:root',
+            content: 'amdgpu\n',
+        });
+    }
     return files;
 }
 
@@ -111,6 +119,7 @@ function buildGuestEnv(args: CloudInitArgs): string {
         `SERVICE_CIDR=${shellQuote(args.config.serviceCidr)}`,
         `FEATURE_K3S=${shellQuote(String(k3s))}`,
         `FEATURE_LONGHORN=${shellQuote(String(args.settings.features.includes('longhorn')))}`,
+        `HOST_PCI=${shellQuote(String(args.settings.hostPci))}`,
         `K3S_SERVER_IP=${shellQuote(k3s && args.config.k3s ? args.config.k3s.serverIp : '')}`,
         `K3S_AGENT_TOKEN=${shellQuote(k3s ? (args.k3sAgentToken ?? '') : '')}`,
         `KUBELET_LABELS=${shellArray(kubeletLabels(args))}`,

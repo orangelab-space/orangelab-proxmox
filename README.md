@@ -184,9 +184,33 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:taints`           | Default node taints, YAML list                                         |
 
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `cores`,
-`memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4`, `gateway`, `features`, `zone`,
-`labels` and `taints` override the top-level defaults. `features` accepts `k3s`
-and `longhorn`; `longhorn` requires `k3s` and `dataDiskGb`.
+`memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`,
+`hostPci`, `features`, `zone`, `labels` and `taints` override the top-level
+defaults. `features` accepts `k3s` and `longhorn`; `longhorn` requires `k3s` and
+`dataDiskGb`.
+
+### GPU passthrough
+
+`hostPci` attaches host PCI devices through Proxmox PCI mappings and enables
+guest GPU support (AMD GPU firmware and kernel modules):
+
+```yaml
+hostPci:
+    - id: <vendor:device>
+      path: <pci-address>
+      iommuGroup: <group>
+      subsystemId: <vendor:device>
+      pcie: true
+      rombar: true
+```
+
+Use `machine: q35` with `pcie: true` and `cpuType: host` when the guest driver
+needs host CPU flags. GPU passthrough usually needs `rombar: true` so the guest
+driver can read the device ROM. The guest installs `amd-gpu-firmware` and the
+running kernel's `kernel-modules` when `hostPci` is set. Passthrough is
+exclusive: only one VM can own the device while it is running, and the Proxmox
+host must have IOMMU enabled. Changing `hostPci` stops the VM; start it again
+after the update.
 
 ## Project structure
 

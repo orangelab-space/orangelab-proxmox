@@ -81,3 +81,8 @@ non-Pulumi nodes.
   Kubernetes node name and Headscale hostname used by the OrangeLab docs.
 - `proxmox:vms` is a YAML map set with
   `pulumi config set --path 'proxmox:vms["<node>"].<field>' ...`.
+- `hostPci` entries create `proxmox.hardware.mapping.Pci` resources per VM
+  device and attach them as `hostpciN`; `id` is not used on `VmLegacy` because
+  the provider requires root username/password for direct IDs. `pcie: true`
+  needs `machine: q35`. The guest installs `amd-gpu-firmware` and the running
+  kernel's `kernel-modules` when `hostPci` is set.

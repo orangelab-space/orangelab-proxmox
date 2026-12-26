@@ -7,6 +7,15 @@ export type VmFeature = 'k3s' | 'longhorn';
 
 const VM_FEATURES: readonly VmFeature[] = ['k3s', 'longhorn'];
 
+export interface HostPciConfig {
+    id: string;
+    path: string;
+    iommuGroup?: number;
+    subsystemId?: string;
+    pcie?: boolean;
+    rombar?: boolean;
+}
+
 export interface VmConfig {
     vmid: number;
     nodeName: string;
@@ -16,6 +25,9 @@ export interface VmConfig {
     dataDiskGb?: number;
     ipv4?: string;
     gateway?: string;
+    cpuType?: string;
+    machine?: string;
+    hostPci?: HostPciConfig[];
     features?: VmFeature[];
     zone?: string;
     labels?: string[];
@@ -24,6 +36,7 @@ export interface VmConfig {
 
 export interface NodeSettings {
     features: VmFeature[];
+    hostPci: boolean;
     zone?: string;
     labels: string[];
     taints: string[];
@@ -81,6 +94,7 @@ export function readConfig(): ProxmoxConfig {
 export function resolveNodeSettings(vm: VmConfig, config: ProxmoxConfig): NodeSettings {
     return {
         features: vm.features ?? [],
+        hostPci: (vm.hostPci?.length ?? 0) > 0,
         zone: vm.zone ?? config.zone,
         labels: vm.labels ?? config.labels,
         taints: vm.taints ?? config.taints,
@@ -174,6 +188,7 @@ function parseVm(name: string, value: unknown): VmConfig {
     return {
         ...vm,
         features: vm.features === undefined ? undefined : features,
+        hostPci: parseHostPci(vm.hostPci, `${path}.hostPci`),
         labels: parseOptionalStringList(vm.labels, `${path}.labels`),
         taints: parseOptionalStringList(vm.taints, `${path}.taints`),
     } as VmConfig;
@@ -199,13 +214,56 @@ function validateVmStrings(vm: Partial<VmConfig>, path: string): void {
         typeof vm.nodeName === 'string' && vm.nodeName.length > 0,
         `${path}.nodeName is required.`,
     );
-    for (const key of ['ipv4', 'gateway', 'zone'] as const) {
+    for (const key of ['ipv4', 'gateway', 'zone', 'cpuType', 'machine'] as const) {
         const field = vm[key];
         assert(
             field === undefined || (typeof field === 'string' && field.length > 0),
             `${path}.${key} must be a non-empty string.`,
         );
     }
+}
+
+function parseHostPci(raw: unknown, path: string): HostPciConfig[] | undefined {
+    if (raw === undefined) return undefined;
+    assert(Array.isArray(raw), `${path} must be a list.`);
+    return raw.map((item, index) => {
+        const entryPath = `${path}[${index}]`;
+        assert(
+            item !== null && typeof item === 'object' && !Array.isArray(item),
+            `${entryPath} must be an object.`,
+        );
+        const pci = item as Partial<HostPciConfig>;
+        assert(
+            typeof pci.id === 'string' && /^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$/.test(pci.id),
+            `${entryPath}.id must be a vendor:device ID like 1002:150e.`,
+        );
+        assert(
+            typeof pci.path === 'string' &&
+                /^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$/.test(pci.path),
+            `${entryPath}.path must be a PCI address like 0000:c7:00.0.`,
+        );
+        assert(
+            pci.iommuGroup === undefined ||
+                (typeof pci.iommuGroup === 'number' &&
+                    Number.isInteger(pci.iommuGroup) &&
+                    pci.iommuGroup >= 0),
+            `${entryPath}.iommuGroup must be a non-negative integer.`,
+        );
+        assert(
+            pci.subsystemId === undefined ||
+                (typeof pci.subsystemId === 'string' && pci.subsystemId.length > 0),
+            `${entryPath}.subsystemId must be a non-empty string.`,
+        );
+        assert(
+            pci.pcie === undefined || typeof pci.pcie === 'boolean',
+            `${entryPath}.pcie must be a boolean.`,
+        );
+        assert(
+            pci.rombar === undefined || typeof pci.rombar === 'boolean',
+            `${entryPath}.rombar must be a boolean.`,
+        );
+        return pci as HostPciConfig;
+    });
 }
 
 function validateFeatureRequirements(

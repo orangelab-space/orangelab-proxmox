@@ -16,6 +16,7 @@ export class ProxmoxVm extends pulumi.ComponentResource {
     constructor(args: ProxmoxVmArgs, opts?: pulumi.ComponentResourceOptions) {
         super('orangelab:proxmox:Vm', args.name, {}, opts);
         const disks = buildDisks(args);
+        const hostPcis = createHostPciMappings(args, this);
         const childOpts: pulumi.ComponentResourceOptions = {
             parent: this,
             provider: args.provider,
@@ -25,9 +26,48 @@ export class ProxmoxVm extends pulumi.ComponentResource {
             // required because the bridge does not match wildcard paths.
             ignoreChanges: [...disks.map((_, i) => `disks[${i}].speed`), 'started'],
         };
-        this.vm = new proxmox.VmLegacy('vm', buildVmArgs(args, disks), childOpts);
+        this.vm = new proxmox.VmLegacy(
+            `${args.name}-vm`,
+            buildVmArgs(args, disks, hostPcis),
+            childOpts,
+        );
         this.registerOutputs({ vmId: this.vm.vmId });
     }
+}
+
+function createHostPciMappings(
+    args: ProxmoxVmArgs,
+    parent: pulumi.ComponentResource,
+): pulumi.Input<proxmox.types.input.VmLegacyHostpci>[] {
+    return (args.vm.hostPci ?? []).map((pci, index) => {
+        const mappingName = `${args.name}-pci${index}`;
+        const mapping = new proxmox.hardware.mapping.Pci(
+            mappingName,
+            {
+                name: mappingName,
+                maps: [
+                    {
+                        id: pci.id,
+                        node: args.vm.nodeName,
+                        path: pci.path,
+                        ...(pci.iommuGroup !== undefined
+                            ? { iommuGroup: pci.iommuGroup }
+                            : {}),
+                        ...(pci.subsystemId !== undefined
+                            ? { subsystemId: pci.subsystemId }
+                            : {}),
+                    },
+                ],
+            },
+            { parent, provider: args.provider },
+        );
+        return {
+            device: `hostpci${index}`,
+            mapping: mapping.name,
+            ...(pci.pcie !== undefined ? { pcie: pci.pcie } : {}),
+            ...(pci.rombar !== undefined ? { rombar: pci.rombar } : {}),
+        };
+    });
 }
 
 function buildDisks(
@@ -55,6 +95,7 @@ function buildDisks(
 function buildVmArgs(
     args: ProxmoxVmArgs,
     disks: pulumi.Input<proxmox.types.input.VmLegacyDisk>[],
+    hostPcis: pulumi.Input<proxmox.types.input.VmLegacyHostpci>[],
 ) {
     const { config, vm } = args;
     return {
@@ -70,13 +111,15 @@ function buildVmArgs(
         },
         cpu: {
             cores: vm.cores ?? config.cores,
-            type: config.cpuType,
+            type: vm.cpuType ?? config.cpuType,
         },
         memory: { dedicated: vm.memoryMb ?? config.memoryMb },
+        machine: vm.machine,
         operatingSystem: { type: 'l26' },
         scsiHardware: 'virtio-scsi-single',
         cdrom: { interface: 'ide0', fileId: 'none' },
         disks,
+        ...(hostPcis.length > 0 ? { hostpcis: hostPcis } : {}),
         networkDevices: [{ bridge: config.bridge, model: 'virtio', firewall: true }],
         bootOrders: ['scsi0'],
         started: false,

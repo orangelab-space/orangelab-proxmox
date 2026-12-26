@@ -3,8 +3,9 @@ set -euo pipefail
 
 # Env: NODE_NAME hostname/tailscale name; HEADSCALE_URL, HEADSCALE_AUTH_KEY
 # tailnet join; CLUSTER_CIDR, SERVICE_CIDR firewall sources; FEATURE_K3S,
-# FEATURE_LONGHORN feature flags; K3S_SERVER_IP, K3S_AGENT_TOKEN K3s join;
-# KUBELET_LABELS, NODE_TAINTS kubelet flags.
+# FEATURE_LONGHORN feature flags; HOST_PCI enables GPU driver packages;
+# K3S_SERVER_IP, K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS
+# kubelet flags.
 # shellcheck source=/dev/null
 source /etc/provision-guest.env
 
@@ -19,11 +20,22 @@ install_packages() {
     if [ "$FEATURE_LONGHORN" = "true" ]; then
         packages+=(nfs-utils cryptsetup)
     fi
+    if [ "$HOST_PCI" = "true" ]; then
+        packages+=(amd-gpu-firmware "kernel-modules-$(uname -r)")
+    fi
     echo "==> Installing packages"
     dnf install -y "${packages[@]}"
     systemctl daemon-reload
     systemctl enable --now tailscaled firewalld qemu-guest-agent \
         iscsid.socket iscsid.service
+}
+
+load_gpu_driver() {
+    if [ "$HOST_PCI" != "true" ]; then
+        return 0
+    fi
+    echo "==> Loading GPU driver"
+    modprobe amdgpu
 }
 
 # cloudinit.Bootstrap reads result.json through the guest agent; Fedora/RHEL
@@ -167,6 +179,7 @@ install_k3s_agent() {
 }
 
 install_packages
+load_gpu_driver
 allow_guest_agent_result_access
 disable_swap
 join_tailnet

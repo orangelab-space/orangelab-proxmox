@@ -91,6 +91,11 @@ function createBootstrap(args: BootstrapArgs): void {
             userData,
             networkConfig: buildNetworkConfig(vmConfig, config),
         },
-        { provider: args.provider, parent: vm, replaceWith: [vm.vm] },
+        {
+            provider: args.provider,
+            parent: vm,
+            replaceWith: [vm.vm],
+            ignoreChanges: ['userData', 'networkConfig', 'metaData', 'vendorData'],
+        },
     );
 }

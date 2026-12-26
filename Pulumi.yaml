@@ -62,6 +62,7 @@ config:
     # Required: map of VMs keyed by VM name.
     # Per-VM fields: vmid (required), nodeName (required), cores, memoryMb,
     # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway,
+    # cpuType, machine, hostPci (GPU passthrough; set pcie with machine q35),
     # features (k3s, longhorn; longhorn requires k3s and dataDiskGb), zone,
     # labels, taints.
     # proxmox:vms:
@@ -71,3 +72,10 @@ config:
     #         features:
     #             - k3s
     #             - longhorn
+    #         # hostPci:
+    #         #     - id: <vendor:device>
+    #         #       path: <pci-address>
+    #         #       iommuGroup: <group>
+    #         #       subsystemId: <vendor:device>
+    #         #       pcie: true
+    #         #       rombar: true
