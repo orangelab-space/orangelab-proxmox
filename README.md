@@ -185,9 +185,9 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `cores`,
 `memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`,
-`hostPci`, `features`, `zone`, `labels` and `taints` override the top-level
-defaults. `features` accepts `k3s` and `longhorn`; `longhorn` requires `k3s` and
-`dataDiskGb`.
+`hostPci`, `gttSizeMb`, `features`, `zone`, `labels` and `taints` override the
+top-level defaults. `features` accepts `k3s` and `longhorn`; `longhorn` requires
+`k3s` and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
 
 ### GPU passthrough
 
@@ -202,6 +202,7 @@ hostPci:
       subsystemId: <vendor:device>
       pcie: true
       rombar: true
+gttSizeMb: <gtt-size-mb>
 ```
 
 Use `machine: q35` with `pcie: true` and `cpuType: host` when the guest driver
@@ -211,6 +212,10 @@ running kernel's `kernel-modules` when `hostPci` is set. Passthrough is
 exclusive: only one VM can own the device while it is running, and the Proxmox
 host must have IOMMU enabled. Changing `hostPci` stops the VM; start it again
 after the update.
+
+Set `gttSizeMb` per VM to add the guest kernel argument
+`amdgpu.gttsize=<MiB>` via `grubby`; this raises the AMD GPU GTT limit above the
+default half of guest RAM. It takes effect on the guest's next boot.
 
 ## Project structure
 

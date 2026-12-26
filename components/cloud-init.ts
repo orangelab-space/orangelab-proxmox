@@ -120,6 +120,9 @@ function buildGuestEnv(args: CloudInitArgs): string {
         `FEATURE_K3S=${shellQuote(String(k3s))}`,
         `FEATURE_LONGHORN=${shellQuote(String(args.settings.features.includes('longhorn')))}`,
         `HOST_PCI=${shellQuote(String(args.settings.hostPci))}`,
+        `GPU_GTT_SIZE_MB=${shellQuote(
+            args.settings.gttSizeMb === undefined ? '' : String(args.settings.gttSizeMb),
+        )}`,
         `K3S_SERVER_IP=${shellQuote(k3s && args.config.k3s ? args.config.k3s.serverIp : '')}`,
         `K3S_AGENT_TOKEN=${shellQuote(k3s ? (args.k3sAgentToken ?? '') : '')}`,
         `KUBELET_LABELS=${shellArray(kubeletLabels(args))}`,

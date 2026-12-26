@@ -4,8 +4,8 @@ set -euo pipefail
 # Env: NODE_NAME hostname/tailscale name; HEADSCALE_URL, HEADSCALE_AUTH_KEY
 # tailnet join; CLUSTER_CIDR, SERVICE_CIDR firewall sources; FEATURE_K3S,
 # FEATURE_LONGHORN feature flags; HOST_PCI enables GPU driver packages;
-# K3S_SERVER_IP, K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS
-# kubelet flags.
+# GPU_GTT_SIZE_MB sets amdgpu.gttsize when HOST_PCI is true; K3S_SERVER_IP,
+# K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS kubelet flags.
 # shellcheck source=/dev/null
 source /etc/provision-guest.env
 
@@ -21,7 +21,7 @@ install_packages() {
         packages+=(nfs-utils cryptsetup)
     fi
     if [ "$HOST_PCI" = "true" ]; then
-        packages+=(amd-gpu-firmware "kernel-modules-$(uname -r)")
+        packages+=(amd-gpu-firmware grubby "kernel-modules-$(uname -r)")
     fi
     echo "==> Installing packages"
     dnf install -y "${packages[@]}"
@@ -36,6 +36,14 @@ load_gpu_driver() {
     fi
     echo "==> Loading GPU driver"
     modprobe amdgpu
+}
+
+configure_gpu_gtt() {
+    if [ "$HOST_PCI" != "true" ] || [ -z "${GPU_GTT_SIZE_MB:-}" ]; then
+        return 0
+    fi
+    echo "==> Configuring GPU GTT size (${GPU_GTT_SIZE_MB} MB, applies on reboot)"
+    grubby --update-kernel=ALL --args="amdgpu.gttsize=${GPU_GTT_SIZE_MB}"
 }
 
 # cloudinit.Bootstrap reads result.json through the guest agent; Fedora/RHEL
@@ -179,6 +187,7 @@ install_k3s_agent() {
 }
 
 install_packages
+configure_gpu_gtt
 load_gpu_driver
 allow_guest_agent_result_access
 disable_swap

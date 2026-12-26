@@ -85,4 +85,6 @@ non-Pulumi nodes.
   device and attach them as `hostpciN`; `id` is not used on `VmLegacy` because
   the provider requires root username/password for direct IDs. `pcie: true`
   needs `machine: q35`. The guest installs `amd-gpu-firmware` and the running
-  kernel's `kernel-modules` when `hostPci` is set.
+  kernel's `kernel-modules` when `hostPci` is set. Per-VM `gttSizeMb` adds
+  `amdgpu.gttsize=<MiB>` through `grubby`; it requires `hostPci` and applies on
+  the next guest boot.

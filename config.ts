@@ -28,6 +28,7 @@ export interface VmConfig {
     cpuType?: string;
     machine?: string;
     hostPci?: HostPciConfig[];
+    gttSizeMb?: number;
     features?: VmFeature[];
     zone?: string;
     labels?: string[];
@@ -37,6 +38,7 @@ export interface VmConfig {
 export interface NodeSettings {
     features: VmFeature[];
     hostPci: boolean;
+    gttSizeMb?: number;
     zone?: string;
     labels: string[];
     taints: string[];
@@ -95,6 +97,7 @@ export function resolveNodeSettings(vm: VmConfig, config: ProxmoxConfig): NodeSe
     return {
         features: vm.features ?? [],
         hostPci: (vm.hostPci?.length ?? 0) > 0,
+        gttSizeMb: vm.gttSizeMb,
         zone: vm.zone ?? config.zone,
         labels: vm.labels ?? config.labels,
         taints: vm.taints ?? config.taints,
@@ -183,6 +186,7 @@ function parseVm(name: string, value: unknown): VmConfig {
     const vm = value as Partial<VmConfig>;
     validateVmNumbers(vm, path);
     validateVmStrings(vm, path);
+    validateGttSize(vm, path);
     const features = parseFeatures(vm.features, path);
     validateFeatureRequirements(vm, features, path);
     return {
@@ -199,7 +203,13 @@ function validateVmNumbers(vm: Partial<VmConfig>, path: string): void {
         typeof vm.vmid === 'number' && Number.isInteger(vm.vmid) && vm.vmid > 0,
         `${path}.vmid must be a positive integer.`,
     );
-    for (const key of ['cores', 'memoryMb', 'diskSizeGb', 'dataDiskGb'] as const) {
+    for (const key of [
+        'cores',
+        'memoryMb',
+        'diskSizeGb',
+        'dataDiskGb',
+        'gttSizeMb',
+    ] as const) {
         const field = vm[key];
         assert(
             field === undefined ||
@@ -207,6 +217,14 @@ function validateVmNumbers(vm: Partial<VmConfig>, path: string): void {
             `${path}.${key} must be a positive integer.`,
         );
     }
+}
+
+function validateGttSize(vm: Partial<VmConfig>, path: string): void {
+    if (vm.gttSizeMb === undefined) return;
+    assert(
+        (vm.hostPci?.length ?? 0) > 0,
+        `${path}.gttSizeMb requires hostPci (AMD GPU passthrough).`,
+    );
 }
 
 function validateVmStrings(vm: Partial<VmConfig>, path: string): void {
