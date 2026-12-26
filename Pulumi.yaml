@@ -20,15 +20,31 @@ config:
     # proxmox:imageNode: <proxmox-host>
     # proxmox:imageStorage: local
 
-    # Required: datastore for VM disks and cloud-init drives.
+    # Required: datastore for VM disks.
     # proxmox:storage: <storage>
+
+    # Datastore with iso content for temporary cloud-init seed ISOs.
+    proxmox:cloudInitStorage: local
 
     # Required: cloud-init SSH public keys for the ciUser account.
     # proxmox:sshKeys:
     #     - ssh-ed25519 AAAA... <key-name>
 
+    # Required for guest setup: Headscale control URL and reusable
+    # tag:cluster preauth key.
+    # proxmox:headscaleUrl: https://headscale.<domain>
+    # proxmox:headscaleAuthKey:
+    #     secure: <preauth-key>
+
+    # Required when any VM enables the 'k3s' feature.
+    # proxmox:k3sServerIp: <k3s-server-ip>
+    # proxmox:k3sAgentToken:
+    #     secure: <agent-token>
+    proxmox:clusterCidr: 10.42.0.0/16
+    proxmox:serviceCidr: 10.43.0.0/16
+
     # Defaults for every VM; per-VM entries in proxmox:vms may override
-    # cores, memoryMb, diskSizeGb, dataDiskGb, ipv4 and gateway.
+    # cores, memoryMb, diskSizeGb, dataDiskGb, ipv4, gateway and node settings.
     proxmox:ciUser: root
     proxmox:cpuType: x86-64-v2-AES
     proxmox:cores: 2
@@ -37,11 +53,21 @@ config:
     proxmox:bridge: vmbr0
     proxmox:ipv4: dhcp
     # proxmox:gateway: <gateway-ip>
+    # proxmox:zone: <zone>
+    # proxmox:labels:
+    #     - <key=value>
+    # proxmox:taints:
+    #     - <key=value:NoSchedule>
 
     # Required: map of VMs keyed by VM name.
     # Per-VM fields: vmid (required), nodeName (required), cores, memoryMb,
-    # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway.
+    # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway,
+    # features (k3s, longhorn; longhorn requires k3s and dataDiskGb), zone,
+    # labels, taints.
     # proxmox:vms:
     #     <node>:
     #         vmid: 101
     #         nodeName: <proxmox-host>
+    #         features:
+    #             - k3s
+    #             - longhorn

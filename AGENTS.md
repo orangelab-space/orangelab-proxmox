@@ -9,8 +9,11 @@ provisions Proxmox VE virtual machines with Pulumi (`@muhlba91/pulumi-proxmoxve`
 bridged from the `bpg/proxmox` Terraform provider). It is not part of the
 `orangelab` npm workspace and does not depend on `@orangelab/pulumi`.
 
-VM creation only: guest setup, mesh join, firewall and K3s agent remain in the
-OrangeLab node guide (`docs/proxmox-node.md` in the `orangelab` repo).
+Creates VMs and bootstraps the guest with cloud-init (tailnet join, firewall,
+optional K3s agent and Longhorn disk). After the node joins K3s,
+`scripts/provision-node.sh` applies Kubernetes role labels and registers the
+Longhorn disk. The manual node guide in the `orangelab` repo remains for
+non-Pulumi nodes.
 
 ## Commands
 
@@ -19,6 +22,8 @@ OrangeLab node guide (`docs/proxmox-node.md` in the `orangelab` repo).
 - Markdown: `npx prettier --write <files>` and `npx prettier --check <files>`.
 - Preview: `pulumi preview --diff` (read-only).
 - Deploy: `pulumi up --yes` — only with explicit user approval.
+- Finish node: `./scripts/provision-node.sh <node>` — after the node joins K3s.
+- Remove stale Kubernetes node after VM destroy: `./scripts/remove-node.sh <node>`.
 - Destroy: `pulumi destroy --yes` — only with explicit user approval.
 - Never kill a running Pulumi update. If an update was interrupted externally,
   clear it with `pulumi cancel --yes`, then rerun.
@@ -42,26 +47,36 @@ OrangeLab node guide (`docs/proxmox-node.md` in the `orangelab` repo).
 
 - `index.ts` reads config, creates one explicit `proxmox.Provider`, downloads
   the shared cloud image once (`proxmox.download.File`, content type `import`),
-  and creates a `ProxmoxVm` component per `proxmox:vms` entry. Construct the
-  disk `importFrom` value as `<datastore>:import/<fileName>` from that resource
-  (its `id` is node-prefixed and not accepted by `importFrom`).
+  creates a `ProxmoxVm` component per `proxmox:vms` entry, and bootstraps each
+  VM with `proxmox.cloudinit.Bootstrap`. Construct the disk `importFrom` value as
+  `<datastore>:import/<fileName>` from that resource (its `id` is node-prefixed
+  and not accepted by `importFrom`).
 - `config.ts` owns stack config parsing and validation; config defaults live in
   `Pulumi.yaml` only. Use `config.require*` for keys with defaults and `get*`
-  only for genuinely optional settings.
+  only for genuinely optional settings. Node settings (features, zone, labels,
+  taints) live in `proxmox:vms`; `provision-node.sh` reads the `vms` stack
+  output instead of reading Pulumi config directly.
 - `components/vm.ts` creates one `proxmox.VmLegacy`. Use `VmLegacy`, not the
-  experimental `Vm` resource (marked "DO NOT USE" by the provider).
+  experimental `Vm` resource (marked "DO NOT USE" by the provider). The VM is
+  created stopped (`started: false`); `started` is in `ignoreChanges` because
+  `cloudinit.Bootstrap` starts it.
 - The VM root disk imports the shared image; `dataDiskGb` adds `scsi1` for
-  Longhorn storage nodes. Set `cdrom.fileId` to `none`: leaving it unset makes
-  the provider add an empty `ide3` CD-ROM drive that QEMU refuses to start on
-  PVE 9 (`host_cdrom` requires a filename).
+  Longhorn storage nodes. Set `cdrom` to `{ interface: 'ide0', fileId: 'none' }`
+  and pass `interface: 'ide0'` to `Bootstrap`: it requires a stopped VM with no
+  Proxmox cloud-init drive and an empty CD-ROM slot for the temporary seed ISO.
+  Leaving the interface unset makes the provider use `ide3`, which QEMU refuses
+  to start on PVE 9 (`host_cdrom` requires a filename).
 - Ignore disk `speed` diffs per concrete disk index (`disks[0].speed`, ...).
   The provider defaults speed to zero while Proxmox returns `null` when no
   limits are set; wildcard ignore paths do not match in the bridge
   (`muhlba91/pulumi-proxmoxve#514`, `#664`). Other disk fields stay managed.
-- The QEMU agent is enabled on the VM but `waitForIp.disabled` is set so apply
-  does not depend on `qemu-guest-agent` (Fedora 45 includes it, older cloud
-  images may not); guest setup installs it if missing. Do not remove that
-  without adding guest-agent installation to cloud-init.
+- The QEMU agent is enabled on the VM; `waitForIp.disabled` is set on `VmLegacy`
+  so it does not wait before bootstrap, while `cloudinit.Bootstrap` waits for
+  cloud-init through the guest agent. `components/cloud-init.ts` builds the
+  cloud-config and env file; the guest shell scripts live in
+  `components/guest/`; root `scripts/provision-node.sh` handles the post-join
+  Kubernetes API step (role labels and Longhorn disk registration) from the
+  management host.
 - Keep each VM's Proxmox name equal to its map key (`<node>`); that is the
   Kubernetes node name and Headscale hostname used by the OrangeLab docs.
 - `proxmox:vms` is a YAML map set with

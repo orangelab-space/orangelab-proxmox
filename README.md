@@ -1,13 +1,16 @@
 # OrangeLab Proxmox
 
 Provisions Proxmox VE virtual machines with Pulumi. Each VM is created from a
-shared Fedora Cloud Base qcow2 image with cloud-init, a QEMU agent, a
+shared Fedora Cloud Base qcow2 image with a QEMU agent, a
 `virtio-scsi-single` disk controller, and an optional second disk for Longhorn
-storage nodes.
+storage nodes. Cloud-init installs the base guest packages, joins the tailnet,
+configures firewalld, and optionally installs the K3s agent and prepares the
+Longhorn data disk.
 
-This repo owns VM creation only. Guest setup (packages, Headscale/Tailscale
-join, firewall, K3s agent, Longhorn disk mount) is done afterwards with the
-node guide in the OrangeLab repo:
+`pulumi up` owns Proxmox and guest first-boot actions. After the node joins
+K3s, run `scripts/provision-node.sh <node>` on the management host to apply
+Kubernetes role labels and register the Longhorn data disk. The manual node
+guide in the OrangeLab repo remains for non-Pulumi nodes:
 <https://github.com/orangelab-space/orangelab/blob/main/docs/proxmox-node.md>.
 
 ## Prerequisites
@@ -17,10 +20,15 @@ node guide in the OrangeLab repo:
 - API token for the Proxmox API (`<user>@<realm>!<token-name>=<uuid>`) with
   permissions to manage VMs and datastores. The token is stored as a Pulumi
   secret and never committed.
-- Storage for VM disks and cloud-init drives with `images` content.
+- Storage for VM disks with `images` content.
 - Storage for the downloaded image with the `Import` content type enabled
   (Datacenter → Storage → Edit → Content → Import).
-- A public SSH key for the `root` cloud-init account.
+- Storage with `iso` content for temporary cloud-init seed ISOs
+  (`proxmox:cloudInitStorage`, default `local`).
+- A public SSH key for the `ciUser` cloud-init account.
+- A Headscale control URL and reusable `tag:cluster` preauth key.
+- K3s server IP and agent token when any VM enables `k3s`.
+- `kubectl` and `jq` on the management host for `scripts/provision-node.sh`.
 - A `proxmox:vms` entry for every VM, keyed by node name.
 
 ## Host preparation
@@ -40,9 +48,8 @@ tighter permissions, use a dedicated user with VM/datastore permissions plus
 
 ### Storage
 
-- VM disks and cloud-init drives need an `images` datastore available on the
-  VM's `nodeName`. A local LVM-thin pool can be created with `pvcreate`,
-  `vgcreate`, and
+- VM disks need an `images` datastore available on the VM's `nodeName`. A local
+  LVM-thin pool can be created with `pvcreate`, `vgcreate`, and
   `lvcreate --type thin-pool --name data --poolmetadatasize 16G --size <pool-size> data`.
 - In a cluster, add the node to the existing lvmthin storage's node list so
   one storage ID works on every node:
@@ -50,7 +57,8 @@ tighter permissions, use a dedicated user with VM/datastore permissions plus
 - Image downloads use a directory storage (for example `local`) with `import`
   content: `pvesm set local --content rootdir,vztmpl,snippets,iso,images,backup,import`.
   Point `proxmox:imageStorage` at that storage; the cloud image is downloaded
-  there once per stack.
+  there once per stack. Seed ISOs use a storage with `iso` content
+  (`proxmox:cloudInitStorage`, default `local`).
 - Confirm with `pvesm status` on every node.
 
 ## Quick start
@@ -74,68 +82,125 @@ pulumi config set proxmox:imageStorage local
 pulumi config set proxmox:storage <storage>
 pulumi config set --path 'proxmox:sshKeys[0]' "$(cat ~/.ssh/<key>.pub)"
 
+# Guest setup: Headscale join and K3s settings
+pulumi config set proxmox:headscaleUrl https://headscale.<domain>
+pulumi config set --secret proxmox:headscaleAuthKey <reusable-preauth-key>
+pulumi config set proxmox:k3sServerIp <k3s-server-ip>
+pulumi config set --secret proxmox:k3sAgentToken <k3s-agent-token>
+
 # One or more VMs
 pulumi config set --path 'proxmox:vms["<node>"].vmid' 101
 pulumi config set --path 'proxmox:vms["<node>"].nodeName' <proxmox-host>
 
-# Optional per-VM overrides:
-# Longhorn storage node data disk (scsi1, GiB):
-# pulumi config set --path 'proxmox:vms["<node>"].dataDiskGb' 2048
-# pulumi config set --path 'proxmox:vms["<node>"].cores' 4
-# pulumi config set --path 'proxmox:vms["<node>"].memoryMb' 16384
-# pulumi config set --path 'proxmox:vms["<node>"].diskSizeGb' 64
+# Optional per-VM features and node settings:
+pulumi config set --path 'proxmox:vms["<node>"].features[0]' k3s
+# Longhorn requires k3s and dataDiskGb (scsi1, GiB):
+pulumi config set --path 'proxmox:vms["<node>"].features[1]' longhorn
+pulumi config set --path 'proxmox:vms["<node>"].dataDiskGb' 2048
+pulumi config set --path 'proxmox:vms["<node>"].zone' <zone>
+# pulumi config set --path 'proxmox:vms["<node>"].labels[0]' <key=value>
+# pulumi config set --path 'proxmox:vms["<node>"].taints[0]' <key=value:NoSchedule>
+# Other overrides: cores, memoryMb, diskSizeGb.
 # Static address instead of DHCP:
 # pulumi config set --path 'proxmox:vms["<node>"].ipv4' 10.0.0.10/24
 # pulumi config set --path 'proxmox:vms["<node>"].gateway' 10.0.0.1
 
 pulumi preview --diff
 pulumi up --yes # with explicit approval
+
+# After cloud-init completes and the node joins K3s:
+./scripts/provision-node.sh <node>
 ```
 
-The VM starts when created. The QEMU agent is enabled on the VM, but the
-provider does not wait for its IP at apply time so older cloud images without
-`qemu-guest-agent` still apply; install it during guest setup (step 5 of the
-node guide) if missing. Stack exports contain the VM IDs and node names.
-`dataDiskGb` creates an unformatted `scsi1` disk; format and mount it in the
-guest as described in the node guide's Longhorn data disk section.
+The VM is created stopped and started by the `cloudinit.Bootstrap` resource,
+which uploads a temporary NoCloud seed ISO, waits for cloud-init through the
+QEMU guest agent, and removes the ISO. `features` defaults to empty for a basic
+node (base packages, tailnet join, firewall). `k3s` installs the agent with the
+zone, kubelet-safe labels and taints. `longhorn` additionally formats and mounts
+`/mnt/data`, creates `/mnt/data/longhorn`, and loads the Longhorn kernel modules.
+Cloud-init only runs on first boot; changing its inputs requires replacing the
+VM (`pulumi up --replace <vm-urn>`).
+
+`provision-node.sh` waits for the Kubernetes node to be `Ready`, applies role
+labels (`node-role.kubernetes.io/longhorn=true` for the `longhorn` feature, plus
+any `node-role.kubernetes.io/*` entries in `labels`), and for `longhorn` patches
+the Longhorn Node CR to schedule `/mnt/data/longhorn` and disable the default
+`/var/lib/longhorn` disk. Stale Longhorn disk UUIDs from a previous VM are reset
+so the new data disk is picked up. It is idempotent and can be re-run.
+
+### Recreating a VM
+
+Destroy the VM, remove its stale Kubernetes Node object, then create it again:
+
+```sh
+pulumi destroy --yes # with explicit approval
+./scripts/remove-node.sh <node>
+pulumi up --yes      # with explicit approval
+./scripts/provision-node.sh <node>
+```
+
+If using Headscale, delete the old node entry before the new VM joins so it
+gets the same hostname instead of a suffixed name.
+
+### Removing a VM
+
+```sh
+pulumi destroy --yes # with explicit approval
+./scripts/remove-node.sh <node>
+```
 
 ## Configuration
 
 Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 
-| Key                    | Description                                                            |
-| ---------------------- | ---------------------------------------------------------------------- |
-| `proxmox:endpoint`     | Proxmox VE API endpoint, e.g. `https://<proxmox-host>:8006` (required) |
-| `proxmox:apiToken`     | API token, secret (required)                                           |
-| `proxmox:insecure`     | Skip TLS verification for the API certificate                          |
-| `proxmox:imageUrl`     | Cloud image URL (required)                                             |
-| `proxmox:imageNode`    | Proxmox node that downloads the image (required)                       |
-| `proxmox:imageStorage` | Datastore for the imported image (required)                            |
-| `proxmox:storage`      | Datastore for VM disks and cloud-init drives (required)                |
-| `proxmox:sshKeys`      | YAML list of cloud-init SSH public keys (required)                     |
-| `proxmox:vms`          | Map of VM name to VM config (required)                                 |
-| `proxmox:ciUser`       | Cloud-init user (default `root`)                                       |
-| `proxmox:cpuType`      | Emulated CPU type (default `x86-64-v2-AES`)                            |
-| `proxmox:cores`        | vCPU cores per VM (default `2`)                                        |
-| `proxmox:memoryMb`     | Memory per VM in MiB (default `8192`)                                  |
-| `proxmox:diskSizeGb`   | Root disk size in GiB (default `32`)                                   |
-| `proxmox:bridge`       | Network bridge (default `vmbr0`)                                       |
-| `proxmox:ipv4`         | Default IPv4 config: `dhcp` or CIDR (default `dhcp`)                   |
-| `proxmox:gateway`      | Default IPv4 gateway for static addresses                              |
+| Key                        | Description                                                            |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `proxmox:endpoint`         | Proxmox VE API endpoint, e.g. `https://<proxmox-host>:8006` (required) |
+| `proxmox:apiToken`         | API token, secret (required)                                           |
+| `proxmox:insecure`         | Skip TLS verification for the API certificate                          |
+| `proxmox:imageUrl`         | Cloud image URL (required)                                             |
+| `proxmox:imageNode`        | Proxmox node that downloads the image (required)                       |
+| `proxmox:imageStorage`     | Datastore for the imported image (required)                            |
+| `proxmox:cloudInitStorage` | Datastore with `iso` content for seed ISOs (default `local`)           |
+| `proxmox:storage`          | Datastore for VM disks (required)                                      |
+| `proxmox:sshKeys`          | YAML list of cloud-init SSH public keys (required)                     |
+| `proxmox:headscaleUrl`     | Headscale control URL (required)                                       |
+| `proxmox:headscaleAuthKey` | Reusable Headscale preauth key, secret (required)                      |
+| `proxmox:k3sServerIp`      | K3s server IP, required when any VM enables `k3s`                      |
+| `proxmox:k3sAgentToken`    | K3s agent token, secret (required when any VM enables `k3s`)           |
+| `proxmox:clusterCidr`      | K3s cluster CIDR for firewalld (default `10.42.0.0/16`)                |
+| `proxmox:serviceCidr`      | K3s service CIDR for firewalld (default `10.43.0.0/16`)                |
+| `proxmox:vms`              | Map of VM name to VM config (required)                                 |
+| `proxmox:ciUser`           | Cloud-init user (default `root`)                                       |
+| `proxmox:cpuType`          | Emulated CPU type (default `x86-64-v2-AES`)                            |
+| `proxmox:cores`            | vCPU cores per VM (default `2`)                                        |
+| `proxmox:memoryMb`         | Memory per VM in MiB (default `8192`)                                  |
+| `proxmox:diskSizeGb`       | Root disk size in GiB (default `32`)                                   |
+| `proxmox:bridge`           | Network bridge (default `vmbr0`)                                       |
+| `proxmox:ipv4`             | Default IPv4 config: `dhcp` or CIDR (default `dhcp`)                   |
+| `proxmox:gateway`          | Default IPv4 gateway for static addresses                              |
+| `proxmox:zone`             | Default Kubernetes zone label                                          |
+| `proxmox:labels`           | Default node labels, YAML list                                         |
+| `proxmox:taints`           | Default node taints, YAML list                                         |
 
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `cores`,
-`memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4` and `gateway` override the
-top-level defaults.
+`memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4`, `gateway`, `features`, `zone`,
+`labels` and `taints` override the top-level defaults. `features` accepts `k3s`
+and `longhorn`; `longhorn` requires `k3s` and `dataDiskGb`.
 
 ## Project structure
 
-| Path                                     | Purpose                                         |
-| ---------------------------------------- | ----------------------------------------------- |
-| [`index.ts`](./index.ts)                 | Pulumi entrypoint; provider, image, VM loop     |
-| [`config.ts`](./config.ts)               | Typed stack config parsing and validation       |
-| [`components/vm.ts`](./components/vm.ts) | Proxmox VM component                            |
-| [`Pulumi.yaml`](./Pulumi.yaml)           | Runtime, non-secret defaults, config reference  |
-| `Pulumi.<stack>.yaml`                    | Local stack configuration and secrets (ignored) |
+| Path                                                       | Purpose                                                   |
+| ---------------------------------------------------------- | --------------------------------------------------------- |
+| [`index.ts`](./index.ts)                                   | Pulumi entrypoint; provider, image, VM and bootstrap loop |
+| [`config.ts`](./config.ts)                                 | Typed stack config parsing and validation                 |
+| [`components/vm.ts`](./components/vm.ts)                   | Proxmox VM component                                      |
+| [`components/cloud-init.ts`](./components/cloud-init.ts)   | Cloud-init user-data and network config                   |
+| [`components/guest/`](./components/guest/)                 | Guest setup and K3s boot-guard shell scripts              |
+| [`scripts/provision-node.sh`](./scripts/provision-node.sh) | Post-join labels and Longhorn disk registration           |
+| [`scripts/remove-node.sh`](./scripts/remove-node.sh)       | Delete stale Kubernetes Node after VM removal             |
+| [`Pulumi.yaml`](./Pulumi.yaml)                             | Runtime, non-secret defaults, config reference            |
+| `Pulumi.<stack>.yaml`                                      | Local stack configuration and secrets (ignored)           |
 
 ## Commands
 
@@ -143,3 +208,5 @@ top-level defaults.
 - Format: `npm run format` / `npm run format:check`
 - Preview: `pulumi preview --diff` (read-only)
 - Deploy: `pulumi up --yes` — only with explicit approval
+- Finish node: `./scripts/provision-node.sh <node>` — after the node joins K3s
+- Remove node: `./scripts/remove-node.sh <node>` — after destroying the VM
