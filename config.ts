@@ -19,6 +19,7 @@ export interface HostPciConfig {
 export interface VmConfig {
     vmid: number;
     nodeName: string;
+    enabled?: boolean;
     cores?: number;
     memoryMb?: number;
     diskSizeGb?: number;
@@ -132,7 +133,9 @@ function readVmDefaults() {
 }
 
 function readClusterConfig(vms: Record<string, VmConfig>) {
-    const usesK3s = Object.values(vms).some(vm => vm.features?.includes('k3s'));
+    const usesK3s = Object.values(vms).some(
+        vm => vm.enabled !== false && vm.features?.includes('k3s'),
+    );
     return {
         clusterCidr: config.require('clusterCidr'),
         serviceCidr: config.require('serviceCidr'),
@@ -186,6 +189,7 @@ function parseVm(name: string, value: unknown): VmConfig {
     const vm = value as Partial<VmConfig>;
     validateVmNumbers(vm, path);
     validateVmStrings(vm, path);
+    validateVmEnabled(vm, path);
     validateGttSize(vm, path);
     const features = parseFeatures(vm.features, path);
     validateFeatureRequirements(vm, features, path);
@@ -217,6 +221,13 @@ function validateVmNumbers(vm: Partial<VmConfig>, path: string): void {
             `${path}.${key} must be a positive integer.`,
         );
     }
+}
+
+function validateVmEnabled(vm: Partial<VmConfig>, path: string): void {
+    assert(
+        vm.enabled === undefined || typeof vm.enabled === 'boolean',
+        `${path}.enabled must be a boolean.`,
+    );
 }
 
 function validateGttSize(vm: Partial<VmConfig>, path: string): void {

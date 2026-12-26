@@ -60,7 +60,8 @@ config:
     #     - <key=value:NoSchedule>
 
     # Required: map of VMs keyed by VM name.
-    # Per-VM fields: vmid (required), nodeName (required), cores, memoryMb,
+    # Per-VM fields: vmid (required), nodeName (required), enabled (default
+    # true; false keeps config but skips creation), cores, memoryMb,
     # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway,
     # cpuType, machine, hostPci (GPU passthrough; set pcie with machine q35),
     # gttSizeMb (AMD GPU GTT size in MiB; requires hostPci), features (k3s,

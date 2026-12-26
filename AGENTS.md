@@ -79,6 +79,8 @@ non-Pulumi nodes.
   management host.
 - Keep each VM's Proxmox name equal to its map key (`<node>`); that is the
   Kubernetes node name and Headscale hostname used by the OrangeLab docs.
+  Per-VM `enabled` defaults to true; `enabled: false` keeps the definition in
+  config while skipping VM creation and excluding it from the `vms` output.
 - `proxmox:vms` is a YAML map set with
   `pulumi config set --path 'proxmox:vms["<node>"].<field>' ...`.
 - `hostPci` entries create `proxmox.hardware.mapping.Pci` resources per VM

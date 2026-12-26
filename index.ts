@@ -53,6 +53,7 @@ interface BootstrapArgs {
 export const vms: Record<string, VmExport> = {};
 
 for (const [name, vmConfig] of Object.entries(config.vms)) {
+    if (vmConfig.enabled === false) continue;
     const settings = resolveNodeSettings(vmConfig, config);
     const vm = new ProxmoxVm({ name, vm: vmConfig, config, provider, imageId });
     createBootstrap({ name, vmConfig, settings, vm, config, provider });

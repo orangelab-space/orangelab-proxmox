@@ -101,6 +101,8 @@ pulumi config set --path 'proxmox:vms["<node>"].zone' <zone>
 # pulumi config set --path 'proxmox:vms["<node>"].labels[0]' <key=value>
 # pulumi config set --path 'proxmox:vms["<node>"].taints[0]' <key=value:NoSchedule>
 # Other overrides: cores, memoryMb, diskSizeGb.
+# Keep this VM in config but inactive:
+# pulumi config set --path 'proxmox:vms["<node>"].enabled' false
 # Static address instead of DHCP:
 # pulumi config set --path 'proxmox:vms["<node>"].ipv4' 10.0.0.10/24
 # pulumi config set --path 'proxmox:vms["<node>"].gateway' 10.0.0.1
@@ -183,11 +185,13 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:labels`           | Default node labels, YAML list                                         |
 | `proxmox:taints`           | Default node taints, YAML list                                         |
 
-Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `cores`,
-`memoryMb`, `diskSizeGb`, `dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`,
-`hostPci`, `gttSizeMb`, `features`, `zone`, `labels` and `taints` override the
-top-level defaults. `features` accepts `k3s` and `longhorn`; `longhorn` requires
-`k3s` and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
+Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `enabled`
+(default `true`) controls whether the VM is created; set it to `false` to keep
+a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
+`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `gttSizeMb`,
+`features`, `zone`, `labels` and `taints` override the top-level defaults.
+`features` accepts `k3s` and `longhorn`; `longhorn` requires `k3s` and
+`dataDiskGb`; `gttSizeMb` requires `hostPci`.
 
 ### GPU passthrough
 
