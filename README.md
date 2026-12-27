@@ -237,10 +237,10 @@ a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
 `features` accepts `k3s` (agent), `k3s-server` (at most one VM) and `longhorn`;
 `longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
 
-### GPU passthrough
+### PCI passthrough
 
-`hostPci` attaches host PCI devices through Proxmox PCI mappings and enables
-guest GPU support (AMD GPU firmware and kernel modules):
+`hostPci` attaches host PCI devices through Proxmox PCI mappings. The guest detects
+what was passed through and installs matching drivers:
 
 ```yaml
 hostPci:
@@ -255,8 +255,8 @@ gttSizeMb: <gtt-size-mb>
 
 Use `machine: q35` with `pcie: true` and `cpuType: host` when the guest driver
 needs host CPU flags. GPU passthrough usually needs `rombar: true` so the guest
-driver can read the device ROM. The guest installs `amd-gpu-firmware` and the
-running kernel's `kernel-modules` when `hostPci` is set. Passthrough is
+driver can read the device ROM. The guest installs the running kernel's
+`kernel-modules`, plus `amd-gpu-firmware` when it finds an AMD GPU. Passthrough is
 exclusive: only one VM can own the device while it is running, and the Proxmox
 host must have IOMMU enabled. Changing `hostPci` stops the VM; start it again
 after the update.
@@ -264,6 +264,33 @@ after the update.
 Set `gttSizeMb` per VM to add the guest kernel argument
 `amdgpu.gttsize=<MiB>` via `grubby`; this raises the AMD GPU GTT limit above the
 default half of guest RAM. It takes effect on the guest's next boot.
+
+### USB passthrough
+
+Pass through the whole USB controller with `hostPci`. Every device on it moves to the
+VM, and devices that change USB ID at runtime (such as the Coral accelerator) keep
+working. Find the controller of a device and check that its IOMMU group holds nothing
+else:
+
+```sh
+lsusb -t # bus number of the device
+readlink -f /sys/bus/usb/devices/usb<bus> # PCI address is the parent directory
+lspci -nns <pci-address>
+ls /sys/bus/pci/devices/<pci-address>/iommu_group/devices
+```
+
+```yaml
+machine: q35
+hostPci:
+    - id: <vendor:device>
+      path: <pci-address>
+      iommuGroup: <group>
+      subsystemId: <vendor:device>
+      pcie: true
+```
+
+The host loses access to all ports on that controller, including a keyboard. A USB
+Bluetooth adapter on it gets `bluez` and MediaTek firmware in the guest.
 
 ## Project structure
 

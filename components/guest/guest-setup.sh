@@ -3,11 +3,26 @@ set -euo pipefail
 
 # Env: NODE_NAME hostname/tailscale name; HEADSCALE_URL, HEADSCALE_AUTH_KEY
 # tailnet join; CLUSTER_CIDR, SERVICE_CIDR firewall sources; FEATURE_K3S (agent),
-# FEATURE_K3S_SERVER, FEATURE_LONGHORN feature flags; HOST_PCI enables GPU driver packages;
-# GPU_GTT_SIZE_MB sets amdgpu.gttsize when HOST_PCI is true; K3S_SERVER_IP or
+# FEATURE_K3S_SERVER, FEATURE_LONGHORN feature flags; HOST_PCI installs drivers for the
+# passed-through devices found in the guest; GPU_GTT_SIZE_MB sets amdgpu.gttsize; K3S_SERVER_IP or
 # K3S_SERVER_NAME (tailnet name), K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS kubelet flags.
 # shellcheck source=/dev/null
 source /etc/provision-guest.env
+
+has_amd_gpu() {
+    local device
+    [ "$HOST_PCI" = "true" ] || return 1
+    for device in /sys/bus/pci/devices/*; do
+        [[ $(<"$device/vendor") == 0x1002 && $(<"$device/class") == 0x03* ]] && return 0
+    done
+    return 1
+}
+
+# USB interface class e0, subclass 01, protocol 01 is a Bluetooth adapter.
+has_usb_bluetooth() {
+    [ "$HOST_PCI" = "true" ] || return 1
+    grep -qsi '^usb:.*ice0isc01ip01' /sys/bus/usb/devices/*/modalias
+}
 
 install_packages() {
     local packages=(
@@ -21,7 +36,13 @@ install_packages() {
         packages+=(nfs-utils cryptsetup)
     fi
     if [ "$HOST_PCI" = "true" ]; then
-        packages+=(amd-gpu-firmware grubby "kernel-modules-$(uname -r)")
+        packages+=("kernel-modules-$(uname -r)")
+    fi
+    if has_amd_gpu; then
+        packages+=(amd-gpu-firmware grubby)
+    fi
+    if has_usb_bluetooth; then
+        packages+=(bluez mt7xxx-firmware)
     fi
     echo "==> Installing packages"
     dnf install -y "${packages[@]}"
@@ -31,19 +52,26 @@ install_packages() {
 }
 
 load_gpu_driver() {
-    if [ "$HOST_PCI" != "true" ]; then
-        return 0
-    fi
+    has_amd_gpu || return 0
     echo "==> Loading GPU driver"
+    echo amdgpu > /etc/modules-load.d/amdgpu.conf
     modprobe amdgpu
 }
 
 configure_gpu_gtt() {
-    if [ "$HOST_PCI" != "true" ] || [ -z "${GPU_GTT_SIZE_MB:-}" ]; then
+    if [ -z "${GPU_GTT_SIZE_MB:-}" ] || ! has_amd_gpu; then
         return 0
     fi
     echo "==> Configuring GPU GTT size (${GPU_GTT_SIZE_MB} MB, applies on reboot)"
     grubby --update-kernel=ALL --args="amdgpu.gttsize=${GPU_GTT_SIZE_MB}"
+}
+
+# The adapter was enumerated before its driver and firmware were installed.
+load_bluetooth_driver() {
+    has_usb_bluetooth || return 0
+    echo "==> Loading Bluetooth driver"
+    modprobe btusb
+    systemctl enable --now bluetooth
 }
 
 # cloudinit.Bootstrap reads result.json through the guest agent; Fedora/RHEL
@@ -252,6 +280,7 @@ install_k3s_agent() {
 install_packages
 configure_gpu_gtt
 load_gpu_driver
+load_bluetooth_driver
 allow_guest_agent_result_access
 disable_swap
 join_tailnet

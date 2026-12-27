@@ -91,7 +91,8 @@ non-Pulumi nodes.
 - `hostPci` entries create `proxmox.hardware.mapping.Pci` resources per VM
   device and attach them as `hostpciN`; `id` is not used on `VmLegacy` because
   the provider requires root username/password for direct IDs. `pcie: true`
-  needs `machine: q35`. The guest installs `amd-gpu-firmware` and the running
-  kernel's `kernel-modules` when `hostPci` is set. Per-VM `gttSizeMb` adds
+  needs `machine: q35`. With `hostPci` set, the guest installs the running
+  kernel's `kernel-modules` and detects what was passed through: AMD GPU firmware and
+  driver for an AMD display device, `bluez` for a USB Bluetooth adapter. Per-VM `gttSizeMb` adds
   `amdgpu.gttsize=<MiB>` through `grubby`; it requires `hostPci` and applies on
   the next guest boot.

@@ -98,14 +98,6 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
             content: 'dm_crypt\niscsi_tcp\n',
         });
     }
-    if (args.settings.hostPci) {
-        files.push({
-            path: '/etc/modules-load.d/amdgpu.conf',
-            permissions: '0644',
-            owner: 'root:root',
-            content: 'amdgpu\n',
-        });
-    }
     return files;
 }
 
