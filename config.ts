@@ -112,7 +112,8 @@ export function readConfig(): ProxmoxConfig {
 export function resolveNodeSettings(vm: VmConfig, config: ProxmoxConfig): NodeSettings {
     return {
         features: vm.features ?? [],
-        hostPci: (vm.hostPci?.length ?? 0) > 0,
+        // Passed-through USB devices need the same guest drivers as PCI ones.
+        hostPci: (vm.hostPci?.length ?? 0) + (vm.usb?.length ?? 0) > 0,
         gttSizeMb: vm.gttSizeMb,
         ipv6Forwarding: vm.ipv6Forwarding ?? config.ipv6Forwarding,
         zone: vm.zone ?? config.zone,
