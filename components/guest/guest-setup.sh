@@ -2,10 +2,10 @@
 set -euo pipefail
 
 # Env: NODE_NAME hostname/tailscale name; HEADSCALE_URL, HEADSCALE_AUTH_KEY
-# tailnet join; CLUSTER_CIDR, SERVICE_CIDR firewall sources; FEATURE_K3S,
-# FEATURE_LONGHORN feature flags; HOST_PCI enables GPU driver packages;
-# GPU_GTT_SIZE_MB sets amdgpu.gttsize when HOST_PCI is true; K3S_SERVER_IP,
-# K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS kubelet flags.
+# tailnet join; CLUSTER_CIDR, SERVICE_CIDR firewall sources; FEATURE_K3S (agent),
+# FEATURE_K3S_SERVER, FEATURE_LONGHORN feature flags; HOST_PCI enables GPU driver packages;
+# GPU_GTT_SIZE_MB sets amdgpu.gttsize when HOST_PCI is true; K3S_SERVER_IP or
+# K3S_SERVER_NAME (tailnet name), K3S_AGENT_TOKEN K3s join; KUBELET_LABELS, NODE_TAINTS kubelet flags.
 # shellcheck source=/dev/null
 source /etc/provision-guest.env
 
@@ -145,9 +145,9 @@ prepare_longhorn_disk() {
 }
 
 install_node_ip_guard() {
-    local node_ip=$1
-    mkdir -p /etc/systemd/system/k3s-agent.service.d
-    cat >/etc/systemd/system/k3s-agent.service.d/10-tailscale-address.conf <<EOF
+    local unit=$1 node_ip=$2
+    mkdir -p "/etc/systemd/system/${unit}.service.d"
+    cat >"/etc/systemd/system/${unit}.service.d/10-tailscale-address.conf" <<EOF
 [Unit]
 Wants=tailscaled.service
 After=tailscaled.service
@@ -157,9 +157,72 @@ ExecStartPre=/usr/local/sbin/k3s-node-ip-guard $node_ip
 EOF
 }
 
+# Flags match scripts/k3s-server.sh in the orangelab repo; keep them in sync.
+install_k3s_server() {
+    local node_ip=$1
+    local lan_ip
+    lan_ip=$(hostname -I | cut -d' ' -f1)
+    local args=(
+        --agent-token="$K3S_AGENT_TOKEN"
+        --bind-address=0.0.0.0
+        --advertise-address="$node_ip"
+        --node-ip="$node_ip"
+        --node-name="$NODE_NAME"
+        --tls-san="$node_ip,$NODE_NAME,$lan_ip"
+        --selinux
+        --secrets-encryption
+        --cluster-cidr="$CLUSTER_CIDR"
+        --service-cidr="$SERVICE_CIDR"
+        --flannel-iface=tailscale0
+        --disable=traefik
+        --kube-apiserver-arg=default-not-ready-toleration-seconds=180
+        --kube-apiserver-arg=default-unreachable-toleration-seconds=180
+    )
+    local label taint
+    for label in "${KUBELET_LABELS[@]}"; do
+        args+=(--node-label="$label")
+    done
+    for taint in "${NODE_TAINTS[@]}"; do
+        args+=(--node-taint="$taint")
+    done
+    echo "==> Installing k3s server"
+    install_node_ip_guard k3s "$node_ip"
+    curl -sfL https://get.k3s.io | sh -s - server "${args[@]}"
+    wait_for_k3s_api
+}
+
+wait_for_k3s_api() {
+    for _ in $(seq 1 60); do
+        /usr/local/bin/k3s kubectl get --raw=/readyz >/dev/null 2>&1 && return 0
+        sleep 5
+    done
+    echo "k3s API did not become ready" >&2
+    return 1
+}
+
+resolve_k3s_server_ip() {
+    if [ -n "$K3S_SERVER_IP" ]; then
+        printf '%s\n' "$K3S_SERVER_IP"
+        return 0
+    fi
+    local server_ip=""
+    for _ in $(seq 1 60); do
+        server_ip=$(tailscale ip -4 "$K3S_SERVER_NAME" 2>/dev/null || true)
+        [ -n "$server_ip" ] && break
+        sleep 2
+    done
+    if [ -z "$server_ip" ]; then
+        echo "k3s server '$K3S_SERVER_NAME' was not found on the tailnet" >&2
+        return 1
+    fi
+    printf '%s\n' "$server_ip"
+}
+
 install_k3s_agent() {
     local node_ip=$1
-    local k3s_url="https://${K3S_SERVER_IP}:6443"
+    local server_ip k3s_url
+    server_ip=$(resolve_k3s_server_ip)
+    k3s_url="https://${server_ip}:6443"
     local args=(
         --server "$k3s_url"
         --token "$K3S_AGENT_TOKEN"
@@ -177,7 +240,7 @@ install_k3s_agent() {
         args+=(--node-taint="$taint")
     done
     echo "==> Installing k3s agent"
-    install_node_ip_guard "$node_ip"
+    install_node_ip_guard k3s-agent "$node_ip"
     export K3S_URL="$k3s_url"
     export K3S_TOKEN="$K3S_AGENT_TOKEN"
     curl -sfL https://get.k3s.io | sh -s - "${args[@]}"
@@ -196,6 +259,9 @@ NODE_IP=$(wait_for_tailnet_ip)
 configure_firewall
 if [ "$FEATURE_LONGHORN" = "true" ]; then
     prepare_longhorn_disk
+fi
+if [ "$FEATURE_K3S_SERVER" = "true" ]; then
+    install_k3s_server "$NODE_IP"
 fi
 if [ "$FEATURE_K3S" = "true" ]; then
     install_k3s_agent "$NODE_IP"

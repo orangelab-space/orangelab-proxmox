@@ -17,7 +17,7 @@ export interface CloudInitArgs {
     config: ProxmoxConfig;
     settings: NodeSettings;
     headscaleAuthKey: string;
-    k3sAgentToken?: string;
+    k3sAgentToken: string;
 }
 
 interface WriteFile {
@@ -82,7 +82,7 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
             content: GUEST_SETUP_SCRIPT,
         },
     ];
-    if (args.settings.features.includes('k3s')) {
+    if (usesK3s(args.settings)) {
         files.push({
             path: '/usr/local/sbin/k3s-node-ip-guard',
             permissions: '0755',
@@ -110,25 +110,31 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
 }
 
 function buildGuestEnv(args: CloudInitArgs): string {
-    const k3s = args.settings.features.includes('k3s');
+    const k3s = usesK3s(args.settings) ? args.config.k3s : undefined;
     const values = [
         `NODE_NAME=${shellQuote(args.name)}`,
         `HEADSCALE_URL=${shellQuote(args.config.headscale.url)}`,
         `HEADSCALE_AUTH_KEY=${shellQuote(args.headscaleAuthKey)}`,
         `CLUSTER_CIDR=${shellQuote(args.config.clusterCidr)}`,
         `SERVICE_CIDR=${shellQuote(args.config.serviceCidr)}`,
-        `FEATURE_K3S=${shellQuote(String(k3s))}`,
+        `FEATURE_K3S=${shellQuote(String(args.settings.features.includes('k3s')))}`,
+        `FEATURE_K3S_SERVER=${shellQuote(String(args.settings.features.includes('k3s-server')))}`,
         `FEATURE_LONGHORN=${shellQuote(String(args.settings.features.includes('longhorn')))}`,
         `HOST_PCI=${shellQuote(String(args.settings.hostPci))}`,
         `GPU_GTT_SIZE_MB=${shellQuote(
             args.settings.gttSizeMb === undefined ? '' : String(args.settings.gttSizeMb),
         )}`,
-        `K3S_SERVER_IP=${shellQuote(k3s && args.config.k3s ? args.config.k3s.serverIp : '')}`,
-        `K3S_AGENT_TOKEN=${shellQuote(k3s ? (args.k3sAgentToken ?? '') : '')}`,
+        `K3S_SERVER_IP=${shellQuote(k3s?.serverIp ?? '')}`,
+        `K3S_SERVER_NAME=${shellQuote(k3s?.serverName ?? '')}`,
+        `K3S_AGENT_TOKEN=${shellQuote(k3s ? args.k3sAgentToken : '')}`,
         `KUBELET_LABELS=${shellArray(kubeletLabels(args))}`,
         `NODE_TAINTS=${shellArray(args.settings.taints)}`,
     ];
     return `${values.join('\n')}\n`;
+}
+
+function usesK3s(settings: NodeSettings): boolean {
+    return settings.features.includes('k3s') || settings.features.includes('k3s-server');
 }
 
 function kubeletLabels(args: CloudInitArgs): string[] {

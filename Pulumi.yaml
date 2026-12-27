@@ -19,6 +19,8 @@ config:
     # proxmox:imageUrl: https://download.fedoraproject.org/pub/fedora/linux/releases/<release>/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-<version>-x86_64.qcow2
     # proxmox:imageNode: <proxmox-host>
     # proxmox:imageStorage: local
+    # Optional: set when several stacks share imageStorage, so each owns its file.
+    # proxmox:imageFileName: <name>.qcow2
 
     # Required: datastore for VM disks.
     # proxmox:storage: <storage>
@@ -36,7 +38,8 @@ config:
     # proxmox:headscaleAuthKey:
     #     secure: <preauth-key>
 
-    # Required when any VM enables the 'k3s' feature.
+    # agentToken is required when any VM enables 'k3s' or 'k3s-server'. Set
+    # serverIp only when the server is not a VM in this stack.
     # proxmox:k3sServerIp: <k3s-server-ip>
     # proxmox:k3sAgentToken:
     #     secure: <agent-token>
@@ -65,7 +68,8 @@ config:
     # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway,
     # cpuType, machine, hostPci (GPU passthrough; set pcie with machine q35),
     # gttSizeMb (AMD GPU GTT size in MiB; requires hostPci), features (k3s,
-    # longhorn; longhorn requires k3s and dataDiskGb), zone, labels, taints.
+    # k3s-server, longhorn; longhorn requires dataDiskGb and either k3s
+    # feature), zone, labels, taints.
     # proxmox:vms:
     #     <node>:
     #         vmid: 101

@@ -4,8 +4,8 @@ Provisions Proxmox VE virtual machines with Pulumi. Each VM is created from a
 shared Fedora Cloud Base qcow2 image with a QEMU agent, a
 `virtio-scsi-single` disk controller, and an optional second disk for Longhorn
 storage nodes. Cloud-init installs the base guest packages, joins the tailnet,
-configures firewalld, and optionally installs the K3s agent and prepares the
-Longhorn data disk.
+configures firewalld, and optionally installs a K3s server or agent and prepares
+the Longhorn data disk.
 
 `pulumi up` owns Proxmox and guest first-boot actions. After the node joins
 K3s, run `scripts/provision-node.sh <node>` on the management host to apply
@@ -27,7 +27,8 @@ guide in the OrangeLab repo remains for non-Pulumi nodes:
   (`proxmox:cloudInitStorage`, default `local`).
 - A public SSH key for the `ciUser` cloud-init account.
 - A Headscale control URL and reusable `tag:cluster` preauth key.
-- K3s server IP and agent token when any VM enables `k3s`.
+- A K3s agent token. For a new cluster, generate one and enable `k3s-server` on one
+  VM; for an existing cluster, use its token and server IP.
 - `kubectl` and `jq` on the management host for `scripts/provision-node.sh`.
 - A `proxmox:vms` entry for every VM, keyed by node name.
 
@@ -82,11 +83,15 @@ pulumi config set proxmox:imageStorage local
 pulumi config set proxmox:storage <storage>
 pulumi config set --path 'proxmox:sshKeys[0]' "$(cat ~/.ssh/<key>.pub)"
 
-# Guest setup: Headscale join and K3s settings
+# Guest setup: tailnet join
 pulumi config set proxmox:headscaleUrl https://headscale.<domain>
 pulumi config set --secret proxmox:headscaleAuthKey <reusable-preauth-key>
+
+# K3s, existing cluster: join its server
 pulumi config set proxmox:k3sServerIp <k3s-server-ip>
 pulumi config set --secret proxmox:k3sAgentToken <k3s-agent-token>
+# K3s, new cluster: generate a token, leave k3sServerIp unset (see below)
+# openssl rand -hex 32 | tr -d '\n' | pulumi config set --secret proxmox:k3sAgentToken
 
 # One or more VMs
 pulumi config set --path 'proxmox:vms["<node>"].vmid' 101
@@ -117,8 +122,8 @@ pulumi up --yes # with explicit approval
 The VM is created stopped and started by the `cloudinit.Bootstrap` resource,
 which uploads a temporary NoCloud seed ISO, waits for cloud-init through the
 QEMU guest agent, and removes the ISO. `features` defaults to empty for a basic
-node (base packages, tailnet join, firewall). `k3s` installs the agent with the
-zone, kubelet-safe labels and taints. `longhorn` additionally formats and mounts
+node (base packages, tailnet join, firewall). `k3s` installs the agent and
+`k3s-server` the server, with the zone, kubelet-safe labels and taints. `longhorn` additionally formats and mounts
 `/mnt/data`, creates `/mnt/data/longhorn`, and loads the Longhorn kernel modules.
 Cloud-init only runs on first boot; changing its inputs requires replacing the
 VM (`pulumi up --replace <vm-urn>`).
@@ -129,6 +134,44 @@ any `node-role.kubernetes.io/*` entries in `labels`), and for `longhorn` patches
 the Longhorn Node CR to schedule `/mnt/data/longhorn` and disable the default
 `/var/lib/longhorn` disk. Stale Longhorn disk UUIDs from a previous VM are reset
 so the new data disk is picked up. It is idempotent and can be re-run.
+
+### Creating a new cluster
+
+Enable `k3s-server` on one VM and `k3s` on the others. The server is created first;
+agents in the same stack find its address by VM name on the tailnet and join it.
+
+```sh
+openssl rand -hex 32 | tr -d '\n' | pulumi config set --secret proxmox:k3sAgentToken
+pulumi config set --path 'proxmox:vms["<server>"].features[0]' k3s-server
+pulumi config set --path 'proxmox:vms["<node>"].features[0]' k3s
+pulumi up --yes # with explicit approval
+```
+
+Leave `proxmox:k3sServerIp` unset. The tailnet control plane must already be running
+outside the new cluster. For Tailscale's own, set `proxmox:headscaleUrl` to
+`https://controlplane.tailscale.com` and use an auth key from its admin console.
+
+Save the kubeconfig before running `provision-node.sh`. This writes a separate file, so
+an existing `~/.kube/config` is kept:
+
+```sh
+SERVER_IP=$(tailscale ip -4 <server>)
+(umask 077; ssh root@$SERVER_IP cat /etc/rancher/k3s/k3s.yaml \
+    | sed "s#https://.*:6443#https://$SERVER_IP:6443#" > ~/.kube/<cluster>.yaml)
+export KUBECONFIG=~/.kube/<cluster>.yaml
+./scripts/provision-node.sh <server> <node>
+```
+
+To deploy OrangeLab on it, set `k3s:serverIp` and `k3s:agentToken` in the core stack to
+the same address and token.
+
+> **Warning**: the cluster database is on the server VM's root disk. Replacing or
+> destroying that VM deletes the cluster, and agents have to be recreated to join a new
+> one.
+
+To run two clusters on one Proxmox host, use a stack per cluster and give each its own
+`proxmox:imageFileName`. Otherwise both stacks manage the same image file, and
+destroying one deletes it for the other.
 
 ### Recreating a VM
 
@@ -163,15 +206,16 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:imageUrl`         | Cloud image URL (required)                                             |
 | `proxmox:imageNode`        | Proxmox node that downloads the image (required)                       |
 | `proxmox:imageStorage`     | Datastore for the imported image (required)                            |
+| `proxmox:imageFileName`    | Image file name on the storage (default: name from the URL)            |
 | `proxmox:cloudInitStorage` | Datastore with `iso` content for seed ISOs (default `local`)           |
 | `proxmox:storage`          | Datastore for VM disks (required)                                      |
 | `proxmox:sshKeys`          | YAML list of cloud-init SSH public keys (required)                     |
 | `proxmox:headscaleUrl`     | Headscale control URL (required)                                       |
 | `proxmox:headscaleAuthKey` | Reusable Headscale preauth key, secret (required)                      |
-| `proxmox:k3sServerIp`      | K3s server IP, required when any VM enables `k3s`                      |
-| `proxmox:k3sAgentToken`    | K3s agent token, secret (required when any VM enables `k3s`)           |
-| `proxmox:clusterCidr`      | K3s cluster CIDR for firewalld (default `10.42.0.0/16`)                |
-| `proxmox:serviceCidr`      | K3s service CIDR for firewalld (default `10.43.0.0/16`)                |
+| `proxmox:k3sServerIp`      | Existing K3s server IP (required for `k3s` without a `k3s-server` VM)  |
+| `proxmox:k3sAgentToken`    | K3s agent token, secret (required with `k3s` or `k3s-server`)          |
+| `proxmox:clusterCidr`      | K3s cluster CIDR (default `10.42.0.0/16`)                              |
+| `proxmox:serviceCidr`      | K3s service CIDR (default `10.43.0.0/16`)                              |
 | `proxmox:vms`              | Map of VM name to VM config (required)                                 |
 | `proxmox:ciUser`           | Cloud-init user (default `root`)                                       |
 | `proxmox:cpuType`          | Emulated CPU type (default `x86-64-v2-AES`)                            |
@@ -190,8 +234,8 @@ Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `enabled`
 a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
 `dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `gttSizeMb`,
 `features`, `zone`, `labels` and `taints` override the top-level defaults.
-`features` accepts `k3s` and `longhorn`; `longhorn` requires `k3s` and
-`dataDiskGb`; `gttSizeMb` requires `hostPci`.
+`features` accepts `k3s` (agent), `k3s-server` (at most one VM) and `longhorn`;
+`longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
 
 ### GPU passthrough
 

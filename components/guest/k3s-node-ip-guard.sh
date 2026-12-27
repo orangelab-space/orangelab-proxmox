@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ExecStartPre for k3s-agent.service. Adds the node's tailnet address before
+# ExecStartPre for k3s.service and k3s-agent.service. Adds the node's tailnet address before
 # k3s starts so a reboot does not wait for a Headscale netmap. Usage:
 # k3s-node-ip-guard <tailnet-address>
 

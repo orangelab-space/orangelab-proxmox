@@ -3,9 +3,9 @@ import assert from 'assert';
 
 const config = new pulumi.Config('proxmox');
 
-export type VmFeature = 'k3s' | 'longhorn';
+export type VmFeature = 'k3s' | 'k3s-server' | 'longhorn';
 
-const VM_FEATURES: readonly VmFeature[] = ['k3s', 'longhorn'];
+const VM_FEATURES: readonly VmFeature[] = ['k3s', 'k3s-server', 'longhorn'];
 
 export interface HostPciConfig {
     id: string;
@@ -51,7 +51,10 @@ export interface HeadscaleConfig {
 }
 
 export interface K3sConfig {
-    serverIp: string;
+    /** Server outside this stack. Exclusive with `serverName`. */
+    serverIp?: string;
+    /** VM in this stack with the `k3s-server` feature. */
+    serverName?: string;
     agentToken: pulumi.Output<string>;
 }
 
@@ -62,6 +65,7 @@ export interface ProxmoxConfig {
     imageUrl: string;
     imageNode: string;
     imageStorage: string;
+    imageFileName?: string;
     cloudInitStorage: string;
     storage: string;
     sshKeys: string[];
@@ -113,6 +117,7 @@ function readApiAndImageConfig() {
         imageUrl: config.require('imageUrl'),
         imageNode: config.require('imageNode'),
         imageStorage: config.require('imageStorage'),
+        imageFileName: config.get('imageFileName'),
         cloudInitStorage: config.require('cloudInitStorage'),
     };
 }
@@ -133,9 +138,6 @@ function readVmDefaults() {
 }
 
 function readClusterConfig(vms: Record<string, VmConfig>) {
-    const usesK3s = Object.values(vms).some(
-        vm => vm.enabled !== false && vm.features?.includes('k3s'),
-    );
     return {
         clusterCidr: config.require('clusterCidr'),
         serviceCidr: config.require('serviceCidr'),
@@ -143,13 +145,25 @@ function readClusterConfig(vms: Record<string, VmConfig>) {
             url: config.require('headscaleUrl'),
             authKey: config.requireSecret('headscaleAuthKey'),
         },
-        k3s: usesK3s
-            ? {
-                  serverIp: config.require('k3sServerIp'),
-                  agentToken: config.requireSecret('k3sAgentToken'),
-              }
-            : undefined,
+        k3s: readK3sConfig(vms),
     };
+}
+
+function readK3sConfig(vms: Record<string, VmConfig>): K3sConfig | undefined {
+    const enabled = Object.entries(vms).filter(([, vm]) => vm.enabled !== false);
+    const servers = enabled.filter(([, vm]) => vm.features?.includes('k3s-server'));
+    const hasAgents = enabled.some(([, vm]) => vm.features?.includes('k3s'));
+    if (servers.length === 0 && !hasAgents) return undefined;
+    assert(servers.length <= 1, "Only one enabled VM can have the 'k3s-server' feature.");
+    const agentToken = config.requireSecret('k3sAgentToken');
+    if (servers.length === 0) {
+        return { serverIp: config.require('k3sServerIp'), agentToken };
+    }
+    assert(
+        config.get('k3sServerIp') === undefined,
+        "Remove 'proxmox:k3sServerIp': agents join the 'k3s-server' VM in this stack.",
+    );
+    return { serverName: servers[0][0], agentToken };
 }
 
 function readNodeDefaults() {
@@ -300,8 +314,15 @@ function validateFeatureRequirements(
     features: VmFeature[],
     path: string,
 ): void {
+    assert(
+        !(features.includes('k3s') && features.includes('k3s-server')),
+        `${path}.features: use either 'k3s' (agent) or 'k3s-server', not both.`,
+    );
     if (!features.includes('longhorn')) return;
-    assert(features.includes('k3s'), `${path}.features: 'longhorn' requires 'k3s'.`);
+    assert(
+        features.includes('k3s') || features.includes('k3s-server'),
+        `${path}.features: 'longhorn' requires 'k3s' or 'k3s-server'.`,
+    );
     assert(
         vm.dataDiskGb !== undefined,
         `${path}.dataDiskGb is required when 'longhorn' is enabled.`,

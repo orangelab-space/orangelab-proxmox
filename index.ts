@@ -26,6 +26,7 @@ const image = new proxmox.download.File(
         datastoreId: config.imageStorage,
         nodeName: config.imageNode,
         url: config.imageUrl,
+        fileName: config.imageFileName,
     },
     { provider },
 );
@@ -48,15 +49,31 @@ interface BootstrapArgs {
     vm: ProxmoxVm;
     config: ProxmoxConfig;
     provider: proxmox.Provider;
+    dependsOn?: pulumi.Resource;
 }
 
 export const vms: Record<string, VmExport> = {};
 
-for (const [name, vmConfig] of Object.entries(config.vms)) {
-    if (vmConfig.enabled === false) continue;
+// Agents look up the server's tailnet address while they bootstrap, so the
+// server VM goes first and the agents depend on it.
+const enabledVms = Object.entries(config.vms)
+    .filter(([, vm]) => vm.enabled !== false)
+    .sort(([a], [b]) => Number(isServer(b)) - Number(isServer(a)));
+let serverBootstrap: pulumi.Resource | undefined;
+
+for (const [name, vmConfig] of enabledVms) {
     const settings = resolveNodeSettings(vmConfig, config);
     const vm = new ProxmoxVm({ name, vm: vmConfig, config, provider, imageId });
-    createBootstrap({ name, vmConfig, settings, vm, config, provider });
+    const bootstrap = createBootstrap({
+        name,
+        vmConfig,
+        settings,
+        vm,
+        config,
+        provider,
+        dependsOn: settings.features.includes('k3s') ? serverBootstrap : undefined,
+    });
+    if (isServer(name)) serverBootstrap = bootstrap;
     vms[name] = {
         vmId: vm.vm.vmId,
         nodeName: vmConfig.nodeName,
@@ -67,7 +84,11 @@ for (const [name, vmConfig] of Object.entries(config.vms)) {
     };
 }
 
-function createBootstrap(args: BootstrapArgs): void {
+function isServer(name: string): boolean {
+    return name === config.k3s?.serverName;
+}
+
+function createBootstrap(args: BootstrapArgs): pulumi.Resource {
     const { name, vmConfig, settings, vm, config } = args;
     const userData = pulumi
         .all([config.headscale.authKey, config.k3s?.agentToken ?? pulumi.output('')])
@@ -78,12 +99,10 @@ function createBootstrap(args: BootstrapArgs): void {
                 config,
                 settings,
                 headscaleAuthKey,
-                k3sAgentToken: settings.features.includes('k3s')
-                    ? k3sAgentToken
-                    : undefined,
+                k3sAgentToken,
             }),
         );
-    new proxmox.cloudinit.Bootstrap(
+    return new proxmox.cloudinit.Bootstrap(
         `${name}-bootstrap`,
         {
             datastoreId: config.cloudInitStorage,
@@ -95,6 +114,7 @@ function createBootstrap(args: BootstrapArgs): void {
         {
             provider: args.provider,
             parent: vm,
+            dependsOn: args.dependsOn,
             replaceWith: [vm.vm],
             ignoreChanges: ['userData', 'networkConfig', 'metaData', 'vendorData'],
         },

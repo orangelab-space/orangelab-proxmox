@@ -10,7 +10,7 @@ bridged from the `bpg/proxmox` Terraform provider). It is not part of the
 `orangelab` npm workspace and does not depend on `@orangelab/pulumi`.
 
 Creates VMs and bootstraps the guest with cloud-init (tailnet join, firewall,
-optional K3s agent and Longhorn disk). After the node joins K3s,
+optional K3s server or agent and Longhorn disk). After the node joins K3s,
 `scripts/provision-node.sh` applies Kubernetes role labels and registers the
 Longhorn disk. The manual node guide in the `orangelab` repo remains for
 non-Pulumi nodes.
@@ -83,6 +83,11 @@ non-Pulumi nodes.
   config while skipping VM creation and excluding it from the `vms` output.
 - `proxmox:vms` is a YAML map set with
   `pulumi config set --path 'proxmox:vms["<node>"].<field>' ...`.
+- `k3s-server` runs on at most one enabled VM per stack. Its `Bootstrap` waits for the
+  API, and agent `Bootstrap`s depend on it, then resolve its address with
+  `tailscale ip -4 <server>`. `proxmox:k3sServerIp` is only for a server outside the
+  stack. Server flags in `guest-setup.sh` mirror `scripts/k3s-server.sh` in `orangelab`;
+  change both together.
 - `hostPci` entries create `proxmox.hardware.mapping.Pci` resources per VM
   device and attach them as `hostpciN`; `id` is not used on `VmLegacy` because
   the provider requires root username/password for direct IDs. `pcie: true`
