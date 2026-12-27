@@ -64,15 +64,18 @@ let serverBootstrap: pulumi.Resource | undefined;
 for (const [name, vmConfig] of enabledVms) {
     const settings = resolveNodeSettings(vmConfig, config);
     const vm = new ProxmoxVm({ name, vm: vmConfig, config, provider, imageId });
-    const bootstrap = createBootstrap({
-        name,
-        vmConfig,
-        settings,
-        vm,
-        config,
-        provider,
-        dependsOn: settings.features.includes('k3s') ? serverBootstrap : undefined,
-    });
+    // An imported VM is already set up, so it only acts as a dependency.
+    const bootstrap = vmConfig.imported
+        ? vm
+        : createBootstrap({
+              name,
+              vmConfig,
+              settings,
+              vm,
+              config,
+              provider,
+              dependsOn: settings.features.includes('k3s') ? serverBootstrap : undefined,
+          });
     if (isServer(name)) serverBootstrap = bootstrap;
     vms[name] = {
         vmId: vm.vm.vmId,

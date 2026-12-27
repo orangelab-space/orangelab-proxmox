@@ -16,10 +16,17 @@ export interface HostPciConfig {
     rombar?: boolean;
 }
 
+export interface UsbConfig {
+    id: string;
+    path?: string;
+}
+
 export interface VmConfig {
     vmid: number;
     nodeName: string;
     enabled?: boolean;
+    /** Adopt an existing VM: only CPU and memory are managed, and it is protected. */
+    imported?: boolean;
     cores?: number;
     memoryMb?: number;
     diskSizeGb?: number;
@@ -29,6 +36,7 @@ export interface VmConfig {
     cpuType?: string;
     machine?: string;
     hostPci?: HostPciConfig[];
+    usb?: UsbConfig[];
     gttSizeMb?: number;
     ipv6Forwarding?: boolean;
     features?: VmFeature[];
@@ -210,12 +218,14 @@ function parseVm(name: string, value: unknown): VmConfig {
     validateVmStrings(vm, path);
     validateVmBooleans(vm, path);
     validateGttSize(vm, path);
+    validateImported(vm, path);
     const features = parseFeatures(vm.features, path);
     validateFeatureRequirements(vm, features, path);
     return {
         ...vm,
         features: vm.features === undefined ? undefined : features,
         hostPci: parseHostPci(vm.hostPci, `${path}.hostPci`),
+        usb: parseUsb(vm.usb, `${path}.usb`),
         labels: parseOptionalStringList(vm.labels, `${path}.labels`),
         taints: parseOptionalStringList(vm.taints, `${path}.taints`),
     } as VmConfig;
@@ -243,7 +253,7 @@ function validateVmNumbers(vm: Partial<VmConfig>, path: string): void {
 }
 
 function validateVmBooleans(vm: Partial<VmConfig>, path: string): void {
-    for (const key of ['enabled', 'ipv6Forwarding'] as const) {
+    for (const key of ['enabled', 'imported', 'ipv6Forwarding'] as const) {
         assert(
             vm[key] === undefined || typeof vm[key] === 'boolean',
             `${path}.${key} must be a boolean.`,
@@ -257,6 +267,16 @@ function validateGttSize(vm: Partial<VmConfig>, path: string): void {
         (vm.hostPci?.length ?? 0) > 0,
         `${path}.gttSizeMb requires hostPci (AMD GPU passthrough).`,
     );
+}
+
+function validateImported(vm: Partial<VmConfig>, path: string): void {
+    if (!vm.imported) return;
+    for (const key of ['hostPci', 'usb', 'machine', 'gttSizeMb'] as const) {
+        assert(
+            vm[key] === undefined,
+            `${path}.${key} is not managed on an imported VM; set it in Proxmox.`,
+        );
+    }
 }
 
 function validateVmStrings(vm: Partial<VmConfig>, path: string): void {
@@ -313,6 +333,29 @@ function parseHostPci(raw: unknown, path: string): HostPciConfig[] | undefined {
             `${entryPath}.rombar must be a boolean.`,
         );
         return pci as HostPciConfig;
+    });
+}
+
+function parseUsb(raw: unknown, path: string): UsbConfig[] | undefined {
+    if (raw === undefined) return undefined;
+    assert(Array.isArray(raw), `${path} must be a list.`);
+    return raw.map((item, index) => {
+        const entryPath = `${path}[${index}]`;
+        assert(
+            item !== null && typeof item === 'object' && !Array.isArray(item),
+            `${entryPath} must be an object.`,
+        );
+        const usb = item as Partial<UsbConfig>;
+        assert(
+            typeof usb.id === 'string' && /^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$/.test(usb.id),
+            `${entryPath}.id must be a vendor:device ID like 0e8d:7925.`,
+        );
+        assert(
+            usb.path === undefined ||
+                (typeof usb.path === 'string' && /^\d+-\d+(\.\d+)*$/.test(usb.path)),
+            `${entryPath}.path must be a USB port like 1-2.1.`,
+        );
+        return usb as UsbConfig;
     });
 }
 

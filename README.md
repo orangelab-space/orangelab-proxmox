@@ -233,7 +233,7 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `enabled`
 (default `true`) controls whether the VM is created; set it to `false` to keep
 a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
-`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `gttSizeMb`, `ipv6Forwarding`,
+`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `usb`, `gttSizeMb`, `ipv6Forwarding`,
 `features`, `zone`, `labels` and `taints` override the top-level defaults.
 `features` accepts `k3s` (agent), `k3s-server` (at most one VM) and `longhorn`;
 `longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
@@ -268,7 +268,17 @@ default half of guest RAM. It takes effect on the guest's next boot.
 
 ### USB passthrough
 
-Pass through the whole USB controller with `hostPci`. Every device on it moves to the
+For a single device with a fixed USB ID, use `usb`. Proxmox attaches it through a USB
+mapping and the host keeps its other ports. `path` ties it to one port, for when two
+devices share an ID:
+
+```yaml
+usb:
+    - id: <vendor:device>
+      path: <bus-port> # optional, e.g. 1-2.1
+```
+
+Otherwise pass through the whole USB controller with `hostPci`. Every device on it moves to the
 VM, and devices that change USB ID at runtime (such as the Coral accelerator) keep
 working. Find the controller of a device and check that its IOMMU group holds nothing
 else:
@@ -292,6 +302,27 @@ hostPci:
 
 The host loses access to all ports on that controller, including a keyboard. A USB
 Bluetooth adapter on it gets `bluez` and MediaTek firmware in the guest.
+
+### Importing an existing VM
+
+Set `imported: true` to manage a VM that was created by hand. `pulumi up` adopts it
+without running guest setup:
+
+```yaml
+<node>:
+    vmid: <vmid>
+    nodeName: <proxmox-host>
+    imported: true
+    cores: <current-cores>
+    memoryMb: <current-memory>
+    cpuType: <current-cpu-type>
+```
+
+Match the current values first, and check that `pulumi preview --diff` shows an import
+and no update: an update can restart the VM. Only CPU and memory are managed afterwards; change disks, network and
+passthrough in Proxmox. The VM is protected, so Pulumi refuses to delete it. To stop
+managing it, run `pulumi state unprotect <vm-urn>` and `pulumi state delete <vm-urn>`,
+then remove it from `proxmox:vms`.
 
 ## Project structure
 

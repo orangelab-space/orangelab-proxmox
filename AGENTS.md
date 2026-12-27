@@ -88,6 +88,11 @@ non-Pulumi nodes.
   `tailscale ip -4 <server>`. `proxmox:k3sServerIp` is only for a server outside the
   stack. Server flags in `guest-setup.sh` mirror `scripts/k3s-server.sh` in `orangelab`;
   change both together.
+- `imported` VMs are adopted with the `import` resource option, protected, and skip
+  `Bootstrap`. Everything except CPU and memory is in `ignoreChanges`, because a
+  leftover diff makes the import restart or replace the VM.
+- `usb` entries create `proxmox.hardware.mapping.Usb` resources per VM. API tokens
+  cannot attach raw host USB devices, only mappings.
 - `hostPci` entries create `proxmox.hardware.mapping.Pci` resources per VM
   device and attach them as `hostpciN`; `id` is not used on `VmLegacy` because
   the provider requires root username/password for direct IDs. `pcie: true`
