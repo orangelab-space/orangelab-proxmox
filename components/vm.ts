@@ -25,7 +25,12 @@ export class ProxmoxVm extends pulumi.ComponentResource {
             // path returns null when Proxmox has no limits, so every preview
             // proposes the same update. Ignore speed only; concrete indices are
             // required because the bridge does not match wildcard paths.
-            ignoreChanges: [...disks.map((_, i) => `disks[${i}].speed`), 'started'],
+            // Bootstrap leaves its CD-ROM slot in the boot order.
+            ignoreChanges: [
+                ...disks.map((_, i) => `disks[${i}].speed`),
+                'bootOrders',
+                'started',
+            ],
             ...(args.vm.imported ? importOptions(args.vm) : {}),
         };
         this.vm = new proxmox.VmLegacy(
@@ -138,7 +143,7 @@ function buildDisks(
     ];
     if (vm.dataDiskGb !== undefined) {
         disks.push({
-            datastoreId: config.storage,
+            datastoreId: vm.dataStorage ?? config.storage,
             interface: 'scsi1',
             size: vm.dataDiskGb,
         });

@@ -31,6 +31,7 @@ export interface VmConfig {
     memoryMb?: number;
     diskSizeGb?: number;
     dataDiskGb?: number;
+    dataStorage?: string;
     ipv4?: string;
     gateway?: string;
     cpuType?: string;
@@ -285,7 +286,14 @@ function validateVmStrings(vm: Partial<VmConfig>, path: string): void {
         typeof vm.nodeName === 'string' && vm.nodeName.length > 0,
         `${path}.nodeName is required.`,
     );
-    for (const key of ['ipv4', 'gateway', 'zone', 'cpuType', 'machine'] as const) {
+    for (const key of [
+        'dataStorage',
+        'ipv4',
+        'gateway',
+        'zone',
+        'cpuType',
+        'machine',
+    ] as const) {
         const field = vm[key];
         assert(
             field === undefined || (typeof field === 'string' && field.length > 0),

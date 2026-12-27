@@ -233,10 +233,12 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `enabled`
 (default `true`) controls whether the VM is created; set it to `false` to keep
 a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
-`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `usb`, `gttSizeMb`, `ipv6Forwarding`,
+`dataDiskGb`, `dataStorage`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `usb`, `gttSizeMb`, `ipv6Forwarding`,
 `features`, `zone`, `labels` and `taints` override the top-level defaults.
 `features` accepts `k3s` (agent), `k3s-server` (at most one VM) and `longhorn`;
 `longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
+`dataStorage` puts the data disk on another datastore than `proxmox:storage`, for example
+to keep backups on a different physical drive than the data they protect.
 
 ### PCI passthrough
 
