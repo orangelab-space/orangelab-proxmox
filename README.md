@@ -225,6 +225,7 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:bridge`           | Network bridge (default `vmbr0`)                                       |
 | `proxmox:ipv4`             | Default IPv4 config: `dhcp` or CIDR (default `dhcp`)                   |
 | `proxmox:gateway`          | Default IPv4 gateway for static addresses                              |
+| `proxmox:ipv6Forwarding`   | Enable IPv6 forwarding in the guest (default `false`)                  |
 | `proxmox:zone`             | Default Kubernetes zone label                                          |
 | `proxmox:labels`           | Default node labels, YAML list                                         |
 | `proxmox:taints`           | Default node taints, YAML list                                         |
@@ -232,7 +233,7 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 Per-VM entries in `proxmox:vms`: `vmid` and `nodeName` are required; `enabled`
 (default `true`) controls whether the VM is created; set it to `false` to keep
 a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
-`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `gttSizeMb`,
+`dataDiskGb`, `ipv4`, `gateway`, `cpuType`, `machine`, `hostPci`, `gttSizeMb`, `ipv6Forwarding`,
 `features`, `zone`, `labels` and `taints` override the top-level defaults.
 `features` accepts `k3s` (agent), `k3s-server` (at most one VM) and `longhorn`;
 `longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.

@@ -90,6 +90,14 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
             content: NODE_IP_GUARD_SCRIPT,
         });
     }
+    if (args.settings.ipv6Forwarding) {
+        files.push({
+            path: '/etc/sysctl.d/90-ipv6-forwarding.conf',
+            permissions: '0644',
+            owner: 'root:root',
+            content: 'net.ipv6.conf.all.forwarding = 1\n',
+        });
+    }
     if (args.settings.features.includes('longhorn')) {
         files.push({
             path: '/etc/modules-load.d/longhorn.conf',

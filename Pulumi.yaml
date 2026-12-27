@@ -56,6 +56,8 @@ config:
     proxmox:bridge: vmbr0
     proxmox:ipv4: dhcp
     # proxmox:gateway: <gateway-ip>
+    # Route IPv6 between guest interfaces, e.g. for a Thread border router.
+    proxmox:ipv6Forwarding: false
     # proxmox:zone: <zone>
     # proxmox:labels:
     #     - <key=value>
@@ -66,8 +68,8 @@ config:
     # Per-VM fields: vmid (required), nodeName (required), enabled (default
     # true; false keeps config but skips creation), cores, memoryMb,
     # diskSizeGb, dataDiskGb (adds scsi1), ipv4 (dhcp or CIDR), gateway,
-    # cpuType, machine, hostPci (GPU passthrough; set pcie with machine q35),
-    # gttSizeMb (AMD GPU GTT size in MiB; requires hostPci), features (k3s,
+    # cpuType, machine, hostPci (GPU or USB controller passthrough; set pcie with machine q35),
+    # gttSizeMb (AMD GPU GTT size in MiB; requires hostPci), ipv6Forwarding, features (k3s,
     # k3s-server, longhorn; longhorn requires dataDiskGb and either k3s
     # feature), zone, labels, taints.
     # proxmox:vms:

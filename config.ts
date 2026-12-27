@@ -30,6 +30,7 @@ export interface VmConfig {
     machine?: string;
     hostPci?: HostPciConfig[];
     gttSizeMb?: number;
+    ipv6Forwarding?: boolean;
     features?: VmFeature[];
     zone?: string;
     labels?: string[];
@@ -40,6 +41,7 @@ export interface NodeSettings {
     features: VmFeature[];
     hostPci: boolean;
     gttSizeMb?: number;
+    ipv6Forwarding: boolean;
     zone?: string;
     labels: string[];
     taints: string[];
@@ -77,6 +79,7 @@ export interface ProxmoxConfig {
     bridge: string;
     ipv4: string;
     gateway?: string;
+    ipv6Forwarding: boolean;
     clusterCidr: string;
     serviceCidr: string;
     headscale: HeadscaleConfig;
@@ -103,6 +106,7 @@ export function resolveNodeSettings(vm: VmConfig, config: ProxmoxConfig): NodeSe
         features: vm.features ?? [],
         hostPci: (vm.hostPci?.length ?? 0) > 0,
         gttSizeMb: vm.gttSizeMb,
+        ipv6Forwarding: vm.ipv6Forwarding ?? config.ipv6Forwarding,
         zone: vm.zone ?? config.zone,
         labels: vm.labels ?? config.labels,
         taints: vm.taints ?? config.taints,
@@ -134,6 +138,7 @@ function readVmDefaults() {
         bridge: config.require('bridge'),
         ipv4: config.require('ipv4'),
         gateway: config.get('gateway'),
+        ipv6Forwarding: config.requireBoolean('ipv6Forwarding'),
     };
 }
 
@@ -203,7 +208,7 @@ function parseVm(name: string, value: unknown): VmConfig {
     const vm = value as Partial<VmConfig>;
     validateVmNumbers(vm, path);
     validateVmStrings(vm, path);
-    validateVmEnabled(vm, path);
+    validateVmBooleans(vm, path);
     validateGttSize(vm, path);
     const features = parseFeatures(vm.features, path);
     validateFeatureRequirements(vm, features, path);
@@ -237,11 +242,13 @@ function validateVmNumbers(vm: Partial<VmConfig>, path: string): void {
     }
 }
 
-function validateVmEnabled(vm: Partial<VmConfig>, path: string): void {
-    assert(
-        vm.enabled === undefined || typeof vm.enabled === 'boolean',
-        `${path}.enabled must be a boolean.`,
-    );
+function validateVmBooleans(vm: Partial<VmConfig>, path: string): void {
+    for (const key of ['enabled', 'ipv6Forwarding'] as const) {
+        assert(
+            vm[key] === undefined || typeof vm[key] === 'boolean',
+            `${path}.${key} must be a boolean.`,
+        );
+    }
 }
 
 function validateGttSize(vm: Partial<VmConfig>, path: string): void {

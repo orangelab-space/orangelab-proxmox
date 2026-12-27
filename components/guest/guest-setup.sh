@@ -87,6 +87,14 @@ allow_guest_agent_result_access() {
     systemctl restart qemu-guest-agent
 }
 
+# Cloud-init writes the file after systemd-sysctl has already run.
+apply_ipv6_forwarding() {
+    local conf=/etc/sysctl.d/90-ipv6-forwarding.conf
+    [ -f "$conf" ] || return 0
+    echo "==> Enabling IPv6 forwarding"
+    sysctl -p "$conf"
+}
+
 disable_swap() {
     echo "==> Disabling swap"
     swapoff -a || true
@@ -283,6 +291,7 @@ load_gpu_driver
 load_bluetooth_driver
 allow_guest_agent_result_access
 disable_swap
+apply_ipv6_forwarding
 join_tailnet
 NODE_IP=$(wait_for_tailnet_ip)
 configure_firewall
