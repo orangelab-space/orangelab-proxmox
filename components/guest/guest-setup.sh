@@ -95,6 +95,22 @@ apply_ipv6_forwarding() {
     sysctl -p "$conf"
 }
 
+# Containers run as root share one inotify limit, and the default of 128 runs out.
+apply_inotify_limit() {
+    local conf=/etc/sysctl.d/90-inotify.conf
+    [ -f "$conf" ] || return 0
+    echo "==> Raising inotify limit"
+    sysctl -p "$conf"
+}
+
+# A ServiceLB service on port 53 captures traffic to the local stub at 127.0.0.53,
+# which breaks DNS on the node itself. Without the stub, resolv.conf lists upstreams.
+disable_dns_stub() {
+    [ -f /etc/systemd/resolved.conf.d/90-no-stub.conf ] || return 0
+    echo "==> Disabling local DNS stub"
+    systemctl restart systemd-resolved
+}
+
 disable_swap() {
     echo "==> Disabling swap"
     swapoff -a || true
@@ -292,6 +308,8 @@ load_bluetooth_driver
 allow_guest_agent_result_access
 disable_swap
 apply_ipv6_forwarding
+apply_inotify_limit
+disable_dns_stub
 join_tailnet
 NODE_IP=$(wait_for_tailnet_ip)
 configure_firewall

@@ -89,6 +89,18 @@ function buildWriteFiles(args: CloudInitArgs, guestEnv: string): WriteFile[] {
             owner: 'root:root',
             content: NODE_IP_GUARD_SCRIPT,
         });
+        files.push({
+            path: '/etc/sysctl.d/90-inotify.conf',
+            permissions: '0644',
+            owner: 'root:root',
+            content: 'fs.inotify.max_user_instances = 1024\n',
+        });
+        files.push({
+            path: '/etc/systemd/resolved.conf.d/90-no-stub.conf',
+            permissions: '0644',
+            owner: 'root:root',
+            content: '[Resolve]\nDNSStubListener=no\n',
+        });
     }
     if (args.settings.ipv6Forwarding) {
         files.push({
