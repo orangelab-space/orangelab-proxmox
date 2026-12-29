@@ -146,6 +146,8 @@ function buildDisks(
             datastoreId: vm.dataStorage ?? config.storage,
             interface: 'scsi1',
             size: vm.dataDiskGb,
+            // Longhorn replicates and backs up its own data.
+            ...(vm.backup?.enabled ? { backup: false } : {}),
         });
     }
     return disks;

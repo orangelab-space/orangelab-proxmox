@@ -216,6 +216,9 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:k3sAgentToken`    | K3s agent token, secret (required with `k3s` or `k3s-server`)          |
 | `proxmox:clusterCidr`      | K3s cluster CIDR (default `10.42.0.0/16`)                              |
 | `proxmox:serviceCidr`      | K3s service CIDR (default `10.43.0.0/16`)                              |
+| `proxmox:backupSchedule`   | Default backup time as a Proxmox calendar event (default `02:00`)      |
+| `proxmox:backupKeepDaily`  | Default daily backups to keep per VM (default `7`)                     |
+| `proxmox:backupKeepWeekly` | Default weekly backups to keep per VM (default `4`)                    |
 | `proxmox:vms`              | Map of VM name to VM config (required)                                 |
 | `proxmox:ciUser`           | Cloud-init user (default `root`)                                       |
 | `proxmox:cpuType`          | Emulated CPU type (default `x86-64-v2-AES`)                            |
@@ -239,6 +242,45 @@ a VM definition configured but inactive. `cores`, `memoryMb`, `diskSizeGb`,
 `longhorn` requires `k3s` or `k3s-server`, and `dataDiskGb`; `gttSizeMb` requires `hostPci`.
 `dataStorage` puts the data disk on another datastore than `proxmox:storage`, for example
 to keep backups on a different physical drive than the data they protect.
+
+### VM backups
+
+Set `backup` on a VM to schedule Proxmox backups while it runs:
+
+```yaml
+<node>:
+    backup:
+        enabled: true
+        location: <backup-storage>
+        schedule: '02:00' # optional, default proxmox:backupSchedule
+        pruneBackups: # optional
+            keepDaily: 7 # default proxmox:backupKeepDaily
+            keepWeekly: 4 # default proxmox:backupKeepWeekly
+```
+
+`location` is the Proxmox storage name. `schedule` is a Proxmox calendar event, such as
+`02:00` or `sun 03:00`.
+
+Only the root disk is backed up. The data disk is left out, because Longhorn replicates
+and backs up its own data. Imported VMs don't support this; add their job in Proxmox.
+
+Keep backups on another machine than the VM. To use a disk on `<backup-host>`, mount it,
+export it over NFS to the other Proxmox hosts, and add it as shared storage:
+
+```sh
+# on <backup-host>
+apt install nfs-kernel-server
+mkdir -p /etc/exports.d
+echo '/mnt/backup <proxmox-host-ip>(rw,sync,no_subtree_check,no_root_squash,mp)' \
+    > /etc/exports.d/backup.exports
+exportfs -ra
+pvesm add nfs <backup-storage> --server <backup-host-ip> --export /mnt/backup \
+    --content backup --options vers=4.2,soft
+```
+
+Backups contain the VM's secrets, so export only to Proxmox hosts. Restore from the
+storage's **Backups** tab in Proxmox. Never run the original VM and its restored copy at
+the same time.
 
 ### PCI passthrough
 

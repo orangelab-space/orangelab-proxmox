@@ -66,6 +66,8 @@ non-Pulumi nodes.
   Proxmox cloud-init drive and an empty CD-ROM slot for the temporary seed ISO.
   Leaving the interface unset makes the provider use `ide3`, which QEMU refuses
   to start on PVE 9 (`host_cdrom` requires a filename).
+- `components/backup.ts` creates one Proxmox backup job per VM with `backup.enabled`. The data
+  disk gets `backup: false` only then; changing that flag does not restart the VM.
 - Ignore disk `speed` diffs per concrete disk index (`disks[0].speed`, ...).
   The provider defaults speed to zero while Proxmox returns `null` when no
   limits are set; wildcard ignore paths do not match in the bridge

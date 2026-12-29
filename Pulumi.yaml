@@ -64,6 +64,11 @@ config:
     # proxmox:taints:
     #     - <key=value:NoSchedule>
 
+    # Default schedule and retention for VMs with backup.enabled.
+    proxmox:backupSchedule: '02:00'
+    proxmox:backupKeepDaily: 7
+    proxmox:backupKeepWeekly: 4
+
     # Required: map of VMs keyed by VM name.
     # Per-VM fields: vmid (required), nodeName (required), enabled (default
     # true; false keeps config but skips creation), cores, memoryMb,
@@ -71,7 +76,8 @@ config:
     # cpuType, machine, hostPci (GPU or USB controller passthrough; set pcie with machine q35),
     # gttSizeMb (AMD GPU GTT size in MiB; requires hostPci), ipv6Forwarding, features (k3s,
     # k3s-server, longhorn; longhorn requires dataDiskGb and either k3s
-    # feature), zone, labels, taints.
+    # feature), zone, labels, taints, backup (scheduled backups of the root
+    # disk: enabled, location (Proxmox storage), optional schedule and pruneBackups).
     # proxmox:vms:
     #     <node>:
     #         vmid: 101

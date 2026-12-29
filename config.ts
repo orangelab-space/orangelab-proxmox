@@ -21,6 +21,16 @@ export interface UsbConfig {
     path?: string;
 }
 
+export interface VmBackupConfig {
+    enabled: boolean;
+    /** Proxmox storage the backups are written to. */
+    location: string;
+    /** Proxmox calendar event, `proxmox:backupSchedule` by default. */
+    schedule?: string;
+    /** Retention, `proxmox:backupKeepDaily` and `proxmox:backupKeepWeekly` by default. */
+    pruneBackups?: { keepDaily?: number; keepWeekly?: number };
+}
+
 export interface VmConfig {
     vmid: number;
     nodeName: string;
@@ -44,6 +54,8 @@ export interface VmConfig {
     zone?: string;
     labels?: string[];
     taints?: string[];
+    /** Scheduled Proxmox backups of the root disk. */
+    backup?: VmBackupConfig;
 }
 
 export interface NodeSettings {
@@ -96,6 +108,9 @@ export interface ProxmoxConfig {
     zone?: string;
     labels: string[];
     taints: string[];
+    backupSchedule: string;
+    backupKeepDaily: number;
+    backupKeepWeekly: number;
     vms: Record<string, VmConfig>;
 }
 
@@ -106,6 +121,7 @@ export function readConfig(): ProxmoxConfig {
         ...readVmDefaults(),
         ...readClusterConfig(vms),
         ...readNodeDefaults(),
+        ...readBackupDefaults(),
         vms,
     };
 }
@@ -197,6 +213,14 @@ function readNodeDefaults() {
     };
 }
 
+function readBackupDefaults() {
+    return {
+        backupSchedule: config.require('backupSchedule'),
+        backupKeepDaily: config.requireNumber('backupKeepDaily'),
+        backupKeepWeekly: config.requireNumber('backupKeepWeekly'),
+    };
+}
+
 function parseVms(raw: unknown): Record<string, VmConfig> {
     assert(
         raw !== null && typeof raw === 'object' && !Array.isArray(raw),
@@ -228,6 +252,7 @@ function parseVm(name: string, value: unknown): VmConfig {
         features: vm.features === undefined ? undefined : features,
         hostPci: parseHostPci(vm.hostPci, `${path}.hostPci`),
         usb: parseUsb(vm.usb, `${path}.usb`),
+        backup: parseBackup(vm.backup, `${path}.backup`),
         labels: parseOptionalStringList(vm.labels, `${path}.labels`),
         taints: parseOptionalStringList(vm.taints, `${path}.taints`),
     } as VmConfig;
@@ -273,10 +298,49 @@ function validateGttSize(vm: Partial<VmConfig>, path: string): void {
 
 function validateImported(vm: Partial<VmConfig>, path: string): void {
     if (!vm.imported) return;
-    for (const key of ['hostPci', 'usb', 'machine', 'gttSizeMb'] as const) {
+    for (const key of ['hostPci', 'usb', 'machine', 'gttSizeMb', 'backup'] as const) {
         assert(
             vm[key] === undefined,
             `${path}.${key} is not managed on an imported VM; set it in Proxmox.`,
+        );
+    }
+}
+
+function parseBackup(raw: unknown, path: string): VmBackupConfig | undefined {
+    if (raw === undefined) return undefined;
+    assert(
+        raw !== null && typeof raw === 'object' && !Array.isArray(raw),
+        `${path} must be an object.`,
+    );
+    const backup = raw as Partial<VmBackupConfig>;
+    assert(typeof backup.enabled === 'boolean', `${path}.enabled must be a boolean.`);
+    assert(
+        typeof backup.location === 'string' && backup.location.length > 0,
+        `${path}.location must be a Proxmox storage name.`,
+    );
+    assert(
+        backup.schedule === undefined ||
+            (typeof backup.schedule === 'string' && backup.schedule.length > 0),
+        `${path}.schedule must be a non-empty string.`,
+    );
+    validatePruneBackups(backup.pruneBackups, `${path}.pruneBackups`);
+    return backup as VmBackupConfig;
+}
+
+function validatePruneBackups(raw: unknown, path: string): void {
+    if (raw === undefined) return;
+    assert(
+        raw !== null && typeof raw === 'object' && !Array.isArray(raw),
+        `${path} must be an object.`,
+    );
+    for (const [key, value] of Object.entries(raw)) {
+        assert(
+            key === 'keepDaily' || key === 'keepWeekly',
+            `${path} contains unknown key '${key}'.`,
+        );
+        assert(
+            typeof value === 'number' && Number.isInteger(value) && value > 0,
+            `${path}.${key} must be a positive integer.`,
         );
     }
 }

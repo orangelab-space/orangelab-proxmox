@@ -1,6 +1,7 @@
 import * as proxmox from '@muhlba91/pulumi-proxmoxve';
 import * as pulumi from '@pulumi/pulumi';
 import assert from 'assert';
+import { createBackupJob } from './components/backup';
 import { buildCloudInit, buildNetworkConfig } from './components/cloud-init';
 import { ProxmoxVm } from './components/vm';
 import {
@@ -79,6 +80,15 @@ for (const [name, vmConfig] of enabledVms) {
               dependsOn: settings.features.includes('k3s') ? serverBootstrap : undefined,
           });
     if (isServer(name)) serverBootstrap = bootstrap;
+    if (vmConfig.backup?.enabled) {
+        createBackupJob({
+            name,
+            backup: vmConfig.backup,
+            vmId: vm.vm.vmId,
+            config,
+            provider,
+        });
+    }
     vms[name] = {
         vmId: vm.vm.vmId,
         nodeName: vmConfig.nodeName,
