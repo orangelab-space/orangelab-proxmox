@@ -13,8 +13,8 @@ config:
     #     secure: <user>@<realm>!<token-name>=<token>
     proxmox:insecure: false
 
-    # Cloud image shared by every VM. Downloaded once to imageStorage on
-    # imageNode, then imported into each VM's root disk. The image storage must
+    # Cloud image shared by every VM. Downloaded to imageStorage on imageNode and on
+    # every other node that creates VMs, then imported into each VM's root disk. The image storage must
     # allow the "Import" content type.
     # proxmox:imageUrl: https://download.fedoraproject.org/pub/fedora/linux/releases/<release>/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-<version>-x86_64.qcow2
     # proxmox:imageNode: <proxmox-host>

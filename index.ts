@@ -1,5 +1,6 @@
 import * as proxmox from '@muhlba91/pulumi-proxmoxve';
 import * as pulumi from '@pulumi/pulumi';
+import assert from 'assert';
 import { buildCloudInit, buildNetworkConfig } from './components/cloud-init';
 import { ProxmoxVm } from './components/vm';
 import {
@@ -19,19 +20,17 @@ const provider = new proxmox.Provider('proxmox', {
     insecure: config.insecure,
 });
 
-const image = new proxmox.download.File(
-    'cloud-image',
-    {
-        contentType: 'import',
-        datastoreId: config.imageStorage,
-        nodeName: config.imageNode,
-        url: config.imageUrl,
-        fileName: config.imageFileName,
-    },
-    { provider },
+// Disks import the image from a datastore on the VM's own node, so every node that
+// creates VMs needs a copy. Imported VMs already have their disks.
+const imageNodes = new Set([
+    config.imageNode,
+    ...Object.values(config.vms)
+        .filter(vm => vm.enabled !== false && !vm.imported)
+        .map(vm => vm.nodeName),
+]);
+const images = new Map(
+    [...imageNodes].map(nodeName => [nodeName, downloadImage(nodeName)]),
 );
-
-const imageId = pulumi.interpolate`${image.datastoreId}:import/${image.fileName}`;
 
 export interface VmExport {
     vmId: pulumi.Output<number>;
@@ -63,6 +62,9 @@ let serverBootstrap: pulumi.Resource | undefined;
 
 for (const [name, vmConfig] of enabledVms) {
     const settings = resolveNodeSettings(vmConfig, config);
+    const image = images.get(vmConfig.nodeName) ?? images.get(config.imageNode);
+    assert(image, `No cloud image for node '${vmConfig.nodeName}'.`);
+    const imageId = pulumi.interpolate`${image.datastoreId}:import/${image.fileName}`;
     const vm = new ProxmoxVm({ name, vm: vmConfig, config, provider, imageId });
     // An imported VM is already set up, so it only acts as a dependency.
     const bootstrap = vmConfig.imported
@@ -85,6 +87,20 @@ for (const [name, vmConfig] of enabledVms) {
         labels: settings.labels,
         taints: settings.taints,
     };
+}
+
+function downloadImage(nodeName: string): proxmox.download.File {
+    return new proxmox.download.File(
+        nodeName === config.imageNode ? 'cloud-image' : `cloud-image-${nodeName}`,
+        {
+            contentType: 'import',
+            datastoreId: config.imageStorage,
+            nodeName,
+            url: config.imageUrl,
+            fileName: config.imageFileName,
+        },
+        { provider },
+    );
 }
 
 function isServer(name: string): boolean {

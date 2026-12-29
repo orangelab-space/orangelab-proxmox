@@ -58,7 +58,7 @@ tighter permissions, use a dedicated user with VM/datastore permissions plus
 - Image downloads use a directory storage (for example `local`) with `import`
   content: `pvesm set local --content rootdir,vztmpl,snippets,iso,images,backup,import`.
   Point `proxmox:imageStorage` at that storage; the cloud image is downloaded
-  there once per stack. Seed ISOs use a storage with `iso` content
+  there on every node that creates VMs, so it must exist on each of them. Seed ISOs use a storage with `iso` content
   (`proxmox:cloudInitStorage`, default `local`).
 - Confirm with `pvesm status` on every node.
 
@@ -204,7 +204,7 @@ Top-level defaults live in [`Pulumi.yaml`](./Pulumi.yaml).
 | `proxmox:apiToken`         | API token, secret (required)                                           |
 | `proxmox:insecure`         | Skip TLS verification for the API certificate                          |
 | `proxmox:imageUrl`         | Cloud image URL (required)                                             |
-| `proxmox:imageNode`        | Proxmox node that downloads the image (required)                       |
+| `proxmox:imageNode`        | Main image download node; other nodes with VMs get a copy (required)   |
 | `proxmox:imageStorage`     | Datastore for the imported image (required)                            |
 | `proxmox:imageFileName`    | Image file name on the storage (default: name from the URL)            |
 | `proxmox:cloudInitStorage` | Datastore with `iso` content for seed ISOs (default `local`)           |

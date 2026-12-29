@@ -46,7 +46,7 @@ non-Pulumi nodes.
 ## Architecture
 
 - `index.ts` reads config, creates one explicit `proxmox.Provider`, downloads
-  the shared cloud image once (`proxmox.download.File`, content type `import`),
+  the cloud image to every node that creates VMs (`proxmox.download.File`, content type `import`),
   creates a `ProxmoxVm` component per `proxmox:vms` entry, and bootstraps each
   VM with `proxmox.cloudinit.Bootstrap`. Construct the disk `importFrom` value as
   `<datastore>:import/<fileName>` from that resource (its `id` is node-prefixed
